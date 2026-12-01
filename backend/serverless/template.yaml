@@ -13,6 +13,7 @@ Globals:
       Variables:
         TABLE_NAME: !Ref ScreeningsTable
         QUEUE_URL: !Ref BatchQueue
+        EXPORT_BUCKET: !Ref ExportBucket
 
 Resources:
   Api:
@@ -32,6 +33,27 @@ Resources:
           KeySchema:
             - { AttributeName: batch_id, KeyType: HASH }
           Projection: { ProjectionType: ALL }
+
+  ExportBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireOldExports
+            Status: Enabled
+            Prefix: exports/
+            ExpirationInDays: 7
 
   BatchDeadLetterQueue:
     Type: AWS::SQS::Queue
@@ -117,6 +139,21 @@ Resources:
             FunctionResponseTypes: [ReportBatchItemFailures]
     Metadata: *image
 
+  ExportBatchFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      ImageConfig: { Command: ["serverless.handlers.export_batch"] }
+      Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref ScreeningsTable }
+        - S3WritePolicy: { BucketName: !Ref ExportBucket }
+        - S3ReadPolicy: { BucketName: !Ref ExportBucket } # presigned GETs are signed with this role
+      Events:
+        Post:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: "/batches/{id}/export", Method: POST }
+    Metadata: *image
+
 Outputs:
   ApiUrl:
     Description: Base URL of the HTTP API
@@ -125,3 +162,5 @@ Outputs:
     Value: !Ref ScreeningsTable
   QueueUrl:
     Value: !Ref BatchQueue
+  ExportBucketName:
+    Value: !Ref ExportBucket
