@@ -8,7 +8,7 @@ A full-stack web app that screens adults for coronary heart disease risk from ni
 - **API:** FastAPI, with screenings stored in SQLite
 - **Frontend:** React + TypeScript (Vite)
 - **Interoperability:** each screening exports as a **FHIR R4** Bundle (RiskAssessment + LOINC-coded Observations)
-- **Serverless option:** the same model on **AWS Lambda + API Gateway**, with results in **DynamoDB** and batch scoring through **SQS** (SAM template)
+- **Serverless option:** the same model on **AWS Lambda + API Gateway**, with results in **DynamoDB**, batch scoring through **SQS**, and CSV exports to **S3** behind presigned links (SAM template)
 - **Tooling:** pytest and Vitest tests, GitHub Actions CI, Docker Compose
 
 > Educational project, not a medical device. The score is not a diagnosis.
@@ -124,12 +124,14 @@ API Gateway (HTTP API)
                            SQS -> worker Lambda -> score each -> DynamoDB (batch_id GSI)
                                       |  failed messages retried, then dead-letter queue
   GET  /batches/{id}    -> Lambda -> DynamoDB query on batch_id
+  POST /batches/{id}/export -> Lambda -> CSV -> S3 (private, encrypted) -> presigned GET link (15 min)
 ```
 
 - **Container-image Lambdas.** scikit-learn and pandas exceed the 250 MB zip limit, so all functions share one image (`serverless/Dockerfile`, which trains the model at build time) and each picks its handler with `ImageConfig.Command`.
 - **Partial batch failures.** The worker returns `batchItemFailures`, so SQS retries only the bad messages, and the DLQ catches anything that fails three times.
 - **Least-privilege IAM.** Each function gets only the DynamoDB read/write or SQS send policy it needs.
-- **Tested without an AWS account.** `tests/test_serverless.py` runs every handler against moto's mocked DynamoDB and SQS, including the queue-to-worker hand-off. CI also lints the template with `cfn-lint` and builds the Lambda image.
+- **S3 exports without a public bucket.** `POST /batches/{id}/export` writes the batch as CSV (one row per screening: score, band, top factors, then every answer) to a bucket with Block Public Access on, SSE-S3 encryption and bucket-owner-enforced ownership. The response carries a presigned GET URL that expires after 15 minutes and downloads as `batch-<id>.csv`. A lifecycle rule deletes exports after 7 days. Result queries follow DynamoDB's `LastEvaluatedKey` pagination, so large batches export completely.
+- **Tested without an AWS account.** `tests/test_serverless.py` runs every handler against moto's mocked DynamoDB, SQS and S3, including the queue-to-worker hand-off, the CSV written to S3 (encryption, metadata, columns), the presigned link's expiry and filename, and paginated queries. CI also lints the template with `cfn-lint` and builds the Lambda image.
 
 Deploy it with the AWS SAM CLI:
 
