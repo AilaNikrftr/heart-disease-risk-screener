@@ -1,4 +1,6 @@
-"""FastAPI app: score a screening, store it in SQLite, list and delete past ones."""
+"""FastAPI app: score a screening, store it in SQLite, list and delete past ones.
+
+Metrics (/metrics), JSON request logs and traces come from app.observability."""
 
 from __future__ import annotations
 
@@ -12,6 +14,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from opentelemetry.sdk.trace.export import SpanExporter
+
+from app import observability
 from app.database import Screening, make_sessionmaker
 from app.fhir import screening_to_bundle
 from app.predictor import Predictor
@@ -33,7 +38,11 @@ def to_result(row: Screening) -> ScreeningResult:
     )
 
 
-def create_app(model_path: Path | None = None, database_url: str | None = None) -> FastAPI:
+def create_app(
+    model_path: Path | None = None,
+    database_url: str | None = None,
+    span_exporter: SpanExporter | None = None,
+) -> FastAPI:
     model_path = Path(model_path or os.getenv("MODEL_PATH", DEFAULT_MODEL))
     database_url = database_url or os.getenv("DATABASE_URL", "sqlite:///./screenings.db")
 
@@ -42,8 +51,10 @@ def create_app(model_path: Path | None = None, database_url: str | None = None) 
         CORSMiddleware,
         allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","),
         allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", observability.REQUEST_ID_HEADER],
+        expose_headers=[observability.REQUEST_ID_HEADER],
     )
+    observability.install(app, span_exporter)
 
     # A missing model shouldn't stop the API from starting; /api/health reports it.
     app.state.predictor = Predictor(model_path) if model_path.exists() else None
@@ -77,7 +88,9 @@ def create_app(model_path: Path | None = None, database_url: str | None = None) 
         db: Session = Depends(get_db),
         predictor: Predictor = Depends(get_predictor),
     ) -> ScreeningResult:
-        prediction = predictor.predict(body.to_features())
+        with observability.child_span(app, "model.predict") as span:
+            prediction = predictor.predict(body.to_features())
+            span.set_attribute("risk.band", prediction.band)
         row = Screening(
             answers=body.model_dump(),
             score=prediction.score,
@@ -86,6 +99,8 @@ def create_app(model_path: Path | None = None, database_url: str | None = None) 
         )
         db.add(row)
         db.commit()
+        app.state.metrics.screenings.labels(prediction.band).inc()
+        observability.logger.info("screening scored", extra={"band": prediction.band})
         return to_result(row)
 
     @app.get("/api/screenings", response_model=list[ScreeningResult])
