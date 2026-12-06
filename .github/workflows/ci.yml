@@ -76,3 +76,26 @@ jobs:
       - run: docker compose build
       - name: Build the Lambda container image
         run: docker build -f backend/serverless/Dockerfile -t screener-lambda backend
+
+  # Deploys the Helm chart to a throwaway kind cluster and runs the smoke test.
+  kubernetes:
+    runs-on: ubuntu-latest
+    needs: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Lint the chart
+        run: helm lint deploy/helm/heart-risk-api
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: screener
+      - name: Build the image, install the chart and run the smoke test
+        env:
+          SKIP_CLUSTER: "1"
+        run: ./deploy/kind-smoke.sh
+      - name: Show pods and logs on failure
+        if: failure()
+        run: |
+          kubectl get pods -o wide
+          kubectl describe pods
+          kubectl logs deploy/screener-heart-risk-api --tail=100 || true
