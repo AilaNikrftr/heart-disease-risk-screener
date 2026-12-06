@@ -1,0 +1,47 @@
+image:
+  repository: heart-risk-api
+  tag: local
+  pullPolicy: IfNotPresent
+
+# SQLite allows one writer, so the API runs as a single replica and is
+# replaced with the Recreate strategy (old pod stops before the new one mounts
+# the volume).
+replicaCount: 1
+
+service:
+  type: ClusterIP
+  port: 80
+
+env:
+  LOG_LEVEL: INFO
+  # "console" prints finished spans to stdout; leave empty to turn off.
+  OTEL_TRACES_EXPORTER: ""
+  CORS_ORIGINS: http://localhost:5173
+
+persistence:
+  enabled: true
+  size: 1Gi
+  storageClass: ""
+
+# Annotations a Prometheus server using pod discovery reads to scrape /metrics.
+metrics:
+  scrapeAnnotations: true
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
