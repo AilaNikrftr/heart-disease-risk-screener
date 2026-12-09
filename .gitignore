@@ -19,3 +19,10 @@ dist/
 .idea/
 .vscode/
 .env
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!example.tfvars
