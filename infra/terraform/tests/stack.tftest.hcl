@@ -2,7 +2,36 @@
 # The mock fills in computed values (ARNs, URLs), so these checks cover the
 # configuration itself: keys, limits, wiring and IAM scope.
 
-mock_provider "aws" {}
+# The provider validates ARN arguments, so computed ARNs get realistic shapes.
+mock_provider "aws" {
+  mock_resource "aws_iam_role" {
+    defaults = {
+      arn = "arn:aws:iam::123456789012:role/screener-mock"
+    }
+  }
+  mock_resource "aws_dynamodb_table" {
+    defaults = {
+      arn = "arn:aws:dynamodb:ca-central-1:123456789012:table/screener-screenings"
+    }
+  }
+  mock_resource "aws_sqs_queue" {
+    defaults = {
+      arn = "arn:aws:sqs:ca-central-1:123456789012:screener-mock"
+      url = "https://sqs.ca-central-1.amazonaws.com/123456789012/screener-mock"
+    }
+  }
+  mock_resource "aws_lambda_function" {
+    defaults = {
+      arn        = "arn:aws:lambda:ca-central-1:123456789012:function:screener-mock"
+      invoke_arn = "arn:aws:apigateway:ca-central-1:lambda:path/2015-03-31/functions/arn:aws:lambda:ca-central-1:123456789012:function:screener-mock/invocations"
+    }
+  }
+  mock_resource "aws_apigatewayv2_api" {
+    defaults = {
+      execution_arn = "arn:aws:execute-api:ca-central-1:123456789012:abc123"
+    }
+  }
+}
 
 variables {
   image_uri = "123456789012.dkr.ecr.ca-central-1.amazonaws.com/screener:test"
