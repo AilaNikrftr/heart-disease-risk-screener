@@ -1,4 +1,4 @@
-"""FastAPI app: score a screening, store it in SQLite, list and delete past ones."""
+"""FastAPI app: score a screening, store it (SQLite or MySQL), list and delete past ones."""
 
 from __future__ import annotations
 
