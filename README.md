@@ -83,7 +83,8 @@ npm run dev                 # http://localhost:5173, proxies /api to :8000
 ### Tests
 
 ```bash
-cd backend && pytest        # features, training, API, FHIR export, Lambda handlers
+cd backend && pytest        # features, training, API, storage/migrations, FHIR export, Lambda handlers
+TEST_MYSQL_URL=mysql+pymysql://user:pass@127.0.0.1:3306/screener pytest tests/test_database.py tests/test_api.py   # same tests on MySQL (the database is emptied first)
 cd frontend && npm test     # form, results, error messages
 ```
 
@@ -100,6 +101,32 @@ The backend tests never download NHANES. They generate small tables with the sam
 | `DELETE` | `/api/screenings/{id}` | Delete a screening |
 
 Interactive docs: http://localhost:8000/docs
+
+## Storage: SQLite or MySQL
+
+Screenings are stored with SQLAlchemy. SQLite is the default (one file, nothing to install). Setting `DATABASE_URL` to a MySQL URL switches to **MySQL 8**:
+
+```bash
+DATABASE_URL=mysql+pymysql://screener:secret@localhost:3306/screener uvicorn app.main:create_app --factory
+# or the whole stack on MySQL:
+docker compose -f docker-compose.yml -f docker-compose.mysql.yml up --build
+```
+
+The schema is managed by **Alembic migrations** (`backend/migrations/versions`), not `create_all()`. The API runs `upgrade head` when it starts, and the CLI works too (`cd backend && alembic upgrade head`).
+
+| Revision | Change |
+| --- | --- |
+| `0001` | `screenings` table and the `created_at` index (the schema `create_all()` used to build) |
+| `0002` | `DATETIME(6)` timestamps on MySQL, and an index on `band` |
+
+How it handles the differences between the two databases:
+
+- **Timezones.** MySQL `DATETIME` has no timezone, so a timestamp written as 21:15 in Toronto would read back as a naive 21:15. A small `UTCDateTime` column type converts every timestamp to UTC on write, tags it UTC on read, and refuses naive datetimes.
+- **Fractional seconds.** Plain MySQL `DATETIME` rounds to whole seconds, so screenings saved in the same second tie and "newest first" becomes arbitrary. Migration `0002` switches the column to `DATETIME(6)` (microseconds).
+- **Dropped connections.** MySQL closes idle connections after `wait_timeout`. The engine uses `pool_pre_ping` and recycles connections hourly, so the first request after a quiet night doesn't fail.
+- **Existing databases.** A SQLite file created before migrations existed has the table but no `alembic_version`. On startup it is stamped at `0001` and then upgraded, so its rows are kept.
+
+CI runs the storage and API tests twice: on SQLite in the `backend` job, and against a real MySQL 8.4 service container in the `backend-mysql` job (which also runs `alembic downgrade base` / `upgrade head` from the CLI).
 
 ## FHIR export
 

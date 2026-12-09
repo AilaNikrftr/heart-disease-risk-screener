@@ -1,0 +1,27 @@
+# Run the stack on MySQL 8.4 instead of SQLite:
+#   docker compose -f docker-compose.yml -f docker-compose.mysql.yml up --build
+# The API applies the Alembic migrations when it starts.
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me}
+      MYSQL_DATABASE: screener
+      MYSQL_USER: screener
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-screener}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-change-me}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  api:
+    environment:
+      DATABASE_URL: mysql+pymysql://screener:${MYSQL_PASSWORD:-screener}@mysql:3306/screener
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  mysql-data:

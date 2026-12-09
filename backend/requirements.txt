@@ -5,3 +5,5 @@ pydantic>=2.7,<3
 scikit-learn>=1.5,<2
 pandas>=2.2,<3
 joblib>=1.4
+alembic>=1.13,<2
+PyMySQL[rsa]>=1.1,<2
