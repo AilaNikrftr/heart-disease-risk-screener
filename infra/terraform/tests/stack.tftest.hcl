@@ -92,7 +92,7 @@ run "each_function_runs_its_own_handler" {
   }
   assert {
     condition = alltrue([
-      for k, f in aws_lambda_function.fn : f.image_config[0].command == ["serverless.handlers.${k}"]
+      for k, f in aws_lambda_function.fn : one(f.image_config[0].command) == "serverless.handlers.${k}"
     ])
     error_message = "Each function must override CMD with its own handler."
   }
