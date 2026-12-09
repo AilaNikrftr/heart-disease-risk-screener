@@ -139,6 +139,25 @@ sam build
 sam deploy --guided      # prints ApiUrl when done
 ```
 
+## Terraform (infrastructure as code)
+
+`infra/terraform` describes the same serverless stack as the SAM template, in Terraform:
+
+- **DynamoDB** table keyed on `id` with the `batch_id-index` GSI, on-demand billing, point-in-time recovery and encryption at rest
+- **SQS** batch queue with a dead-letter queue (3 tries, then the DLQ). Visibility timeout = 6 × the worker timeout, computed from one variable
+- **Five Lambda functions** from one container image, each overriding `CMD` with its own handler, with log groups that have a retention period
+- **One IAM role per function**, least privilege: the read functions can't write, `submit_batch` can only send to the queue, and nothing has wildcard actions or `DeleteItem`
+- **HTTP API** routes and integrations; each Lambda permission is scoped to its own method and path
+
+```bash
+cd infra/terraform
+terraform init
+terraform test                                   # no AWS credentials needed
+terraform plan -var-file=example.tfvars          # needs credentials
+```
+
+`terraform test` uses a **mocked AWS provider**, so it checks the configuration itself (keys, limits, wiring, IAM scope, input validation) without creating anything. CI runs `terraform fmt -check`, `validate` and `test` on every push. The stack has not been applied to a real AWS account.
+
 ## Limitations and next steps
 
 - Heart disease is **self-reported** in NHANES, and the data is cross-sectional: people already diagnosed may have changed their habits or started medication, which weakens some associations.
