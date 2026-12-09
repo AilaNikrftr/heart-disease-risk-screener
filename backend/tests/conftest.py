@@ -4,10 +4,14 @@ pressure, smoking and diabetes so a trained model has a real signal to find."""
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+
+from sqlalchemy import MetaData, create_engine
 
 from app.main import create_app
 from ml.features import build_dataset
@@ -78,17 +82,38 @@ def trained_model(tmp_path_factory, tables):
     return out / "model.joblib", metrics
 
 
+def drop_everything(url: str) -> None:
+    """Empty a shared database (tables and alembic_version) so each test starts clean."""
+    engine = create_engine(url)
+    meta = MetaData()
+    meta.reflect(engine)
+    meta.drop_all(engine)
+    engine.dispose()
+
+
 @pytest.fixture
-def client(tmp_path, trained_model):
+def database_url(tmp_path) -> str:
+    """A fresh SQLite file per test, or the MySQL server in TEST_MYSQL_URL emptied
+    before the test. CI sets TEST_MYSQL_URL in the backend-mysql job, so the same
+    API tests run on both databases."""
+    url = os.getenv("TEST_MYSQL_URL")
+    if not url:
+        return f"sqlite:///{tmp_path / 'test.db'}"
+    drop_everything(url)
+    return url
+
+
+@pytest.fixture
+def client(database_url, trained_model):
     model_path, _ = trained_model
-    app = create_app(model_path=model_path, database_url=f"sqlite:///{tmp_path / 'test.db'}")
+    app = create_app(model_path=model_path, database_url=database_url)
     with TestClient(app) as c:
         yield c
 
 
 @pytest.fixture
-def client_without_model(tmp_path):
-    app = create_app(model_path=tmp_path / "missing.joblib", database_url=f"sqlite:///{tmp_path / 'test.db'}")
+def client_without_model(tmp_path, database_url):
+    app = create_app(model_path=tmp_path / "missing.joblib", database_url=database_url)
     with TestClient(app) as c:
         yield c
 
