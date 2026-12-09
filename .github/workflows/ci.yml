@@ -22,6 +22,23 @@ jobs:
       - name: Lint the SAM template
         run: cfn-lint serverless/template.yaml
 
+  # Terraform version of the serverless stack: format, validate, and
+  # `terraform test` against a mocked AWS provider (no credentials needed).
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+      - run: terraform test
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
