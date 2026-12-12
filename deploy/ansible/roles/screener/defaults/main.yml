@@ -1,0 +1,4 @@
+---
+screener_home: "/home/{{ screener_user }}"
+screener_data_dir: "{{ screener_home }}/data"
+screener_src_dir: "{{ screener_home }}/src"

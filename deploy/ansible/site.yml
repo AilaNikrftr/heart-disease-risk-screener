@@ -1,0 +1,14 @@
+---
+# Provisions an Ubuntu host and runs the screener API as a rootless Podman
+# container managed by systemd (Quadlet).
+- name: Prepare the host
+  hosts: screener
+  become: true
+  roles:
+    - base
+
+- name: Deploy the screener API
+  hosts: screener
+  become: true
+  roles:
+    - screener

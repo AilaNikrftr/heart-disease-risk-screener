@@ -76,3 +76,35 @@ jobs:
       - run: docker compose build
       - name: Build the Lambda container image
         run: docker build -f backend/serverless/Dockerfile -t screener-lambda backend
+
+  # Provisions the runner with Ansible (rootless Podman + systemd Quadlet unit +
+  # ufw), checks that a second run changes nothing, then verifies the service.
+  ansible:
+    runs-on: ubuntu-24.04
+    needs: backend
+    defaults:
+      run:
+        working-directory: deploy/ansible
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ansible-core ansible-lint
+      - run: ansible-galaxy collection install -r requirements.yml
+      - run: ansible-lint site.yml verify.yml
+      - name: Provision and deploy
+        run: ansible-playbook site.yml
+      - name: Second run changes nothing (idempotence)
+        run: |
+          ansible-playbook site.yml | tee second-run.log
+          grep -Eq 'localhost +: ok=[0-9]+ +changed=0 +unreachable=0 +failed=0' second-run.log
+      - name: Verify the running service
+        run: ansible-playbook verify.yml
+      - name: Service logs
+        if: always()
+        run: |
+          uid=$(id -u screener) || exit 0
+          sudo -u screener XDG_RUNTIME_DIR=/run/user/$uid systemctl --user status screener.service --no-pager || true
+          sudo journalctl _UID=$uid --no-pager -n 200 || true
+          sudo -u screener XDG_RUNTIME_DIR=/run/user/$uid /usr/libexec/podman/quadlet -dryrun -user || true

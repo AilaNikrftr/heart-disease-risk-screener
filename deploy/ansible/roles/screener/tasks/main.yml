@@ -1,0 +1,86 @@
+---
+- name: Look up the service account's uid
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ screener_user }}"
+
+- name: Remember the uid for the user systemd instance
+  ansible.builtin.set_fact:
+    screener_uid: "{{ ansible_facts.getent_passwd[screener_user][1] }}"
+
+- name: Wait for the user's systemd instance (started by lingering)
+  ansible.builtin.wait_for:
+    path: "/run/user/{{ screener_uid }}/bus"
+    timeout: 60
+
+- name: Create data and source directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ screener_user }}"
+    group: "{{ screener_user }}"
+    mode: "0750"
+  loop:
+    - "{{ screener_data_dir }}"
+    - "{{ screener_src_dir }}"
+    - "{{ screener_home }}/.config"
+
+- name: Copy the backend build context
+  ansible.builtin.copy:
+    src: "{{ screener_build_context }}/"
+    dest: "{{ screener_src_dir }}/"
+    owner: "{{ screener_user }}"
+    group: "{{ screener_user }}"
+    mode: "u=rwX,g=rX,o="
+  register: screener_build_context_copy
+
+- name: Build the API image as the service account (rootless)
+  containers.podman.podman_image:
+    name: "{{ screener_image }}"
+    path: "{{ screener_src_dir }}"
+    build:
+      format: oci
+    force: "{{ screener_build_context_copy is changed }}"
+  become: true
+  become_user: "{{ screener_user }}"
+  environment:
+    HOME: "{{ screener_home }}"
+    XDG_CONFIG_HOME: "{{ screener_home }}/.config"
+    XDG_DATA_HOME: "{{ screener_home }}/.local/share"
+    XDG_RUNTIME_DIR: "/run/user/{{ screener_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ screener_uid }}/bus"
+  notify: Restart screener
+
+# Root owns the unit (the service account can't edit how it is run), but it
+# still runs in the account's rootless user manager.
+- name: Create the per-user Quadlet directory
+  ansible.builtin.file:
+    path: "/etc/containers/systemd/users/{{ screener_uid }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the Quadlet unit
+  ansible.builtin.template:
+    src: screener.container.j2
+    dest: "/etc/containers/systemd/users/{{ screener_uid }}/screener.container"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart screener
+
+- name: Start the service
+  ansible.builtin.systemd_service:
+    name: screener.service
+    scope: user
+    state: started
+    daemon_reload: true
+  become: true
+  become_user: "{{ screener_user }}"
+  environment:
+    HOME: "{{ screener_home }}"
+    XDG_CONFIG_HOME: "{{ screener_home }}/.config"
+    XDG_DATA_HOME: "{{ screener_home }}/.local/share"
+    XDG_RUNTIME_DIR: "/run/user/{{ screener_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ screener_uid }}/bus"
