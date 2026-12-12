@@ -46,6 +46,7 @@
   become: true
   become_user: "{{ screener_user }}"
   environment:
+    HOME: "{{ screener_home }}"
     XDG_RUNTIME_DIR: "/run/user/{{ screener_uid }}"
     DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ screener_uid }}/bus"
   notify: Restart screener
@@ -68,5 +69,6 @@
   become: true
   become_user: "{{ screener_user }}"
   environment:
+    HOME: "{{ screener_home }}"
     XDG_RUNTIME_DIR: "/run/user/{{ screener_uid }}"
     DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ screener_uid }}/bus"
