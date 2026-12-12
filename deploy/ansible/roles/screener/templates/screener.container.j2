@@ -25,6 +25,7 @@ NoNewPrivileges=true
 # does), which would point Podman at another user's config.
 Environment=XDG_CONFIG_HOME=%h/.config
 Environment=XDG_DATA_HOME=%h/.local/share
+Environment=XDG_RUNTIME_DIR=%t
 Restart=always
 RestartSec=2
 TimeoutStartSec=120
