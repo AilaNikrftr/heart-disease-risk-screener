@@ -107,7 +107,4 @@ jobs:
           uid=$(id -u screener) || exit 0
           sudo -u screener XDG_RUNTIME_DIR=/run/user/$uid systemctl --user status screener.service --no-pager || true
           sudo journalctl _UID=$uid --no-pager -n 200 || true
-          podman --version
-          ls /usr/lib/systemd/user-generators/ || true
-          sudo ls -la /home/screener/.config/containers/systemd || true
-          sudo -u screener XDG_RUNTIME_DIR=/run/user/$uid XDG_CONFIG_HOME=/home/screener/.config /usr/libexec/podman/quadlet -dryrun -user -v || true
+          sudo -u screener XDG_RUNTIME_DIR=/run/user/$uid /usr/libexec/podman/quadlet -dryrun -user || true
