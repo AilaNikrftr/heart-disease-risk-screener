@@ -13,7 +13,7 @@
     path: "/run/user/{{ screener_uid }}/bus"
     timeout: 60
 
-- name: Create data, source and unit directories
+- name: Create data and source directories
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -24,8 +24,6 @@
     - "{{ screener_data_dir }}"
     - "{{ screener_src_dir }}"
     - "{{ screener_home }}/.config"
-    - "{{ screener_home }}/.config/containers"
-    - "{{ screener_unit_dir }}"
 
 - name: Copy the backend build context
   ansible.builtin.copy:
@@ -53,12 +51,22 @@
     DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ screener_uid }}/bus"
   notify: Restart screener
 
+# Root owns the unit (the service account can't edit how it is run), but it
+# still runs in the account's rootless user manager.
+- name: Create the per-user Quadlet directory
+  ansible.builtin.file:
+    path: "/etc/containers/systemd/users/{{ screener_uid }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Install the Quadlet unit
   ansible.builtin.template:
     src: screener.container.j2
-    dest: "{{ screener_unit_dir }}/screener.container"
-    owner: "{{ screener_user }}"
-    group: "{{ screener_user }}"
+    dest: "/etc/containers/systemd/users/{{ screener_uid }}/screener.container"
+    owner: root
+    group: root
     mode: "0644"
   notify: Restart screener
 

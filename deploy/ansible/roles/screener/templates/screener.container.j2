@@ -21,6 +21,10 @@ DropCapability=ALL
 NoNewPrivileges=true
 
 [Service]
+# Some hosts set XDG_* globally in /etc/environment (GitHub's runner image
+# does), which would point Podman at another user's config.
+Environment=XDG_CONFIG_HOME=%h/.config
+Environment=XDG_DATA_HOME=%h/.local/share
 Restart=always
 RestartSec=2
 TimeoutStartSec=120
