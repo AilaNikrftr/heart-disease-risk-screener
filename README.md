@@ -10,6 +10,7 @@ A full-stack web app that screens adults for coronary heart disease risk from ni
 - **Interoperability:** each screening exports as a **FHIR R4** Bundle (RiskAssessment + LOINC-coded Observations)
 - **Serverless option:** the same model on **AWS Lambda + API Gateway**, with results in **DynamoDB** and batch scoring through **SQS** (SAM template)
 - **Tooling:** pytest and Vitest tests, GitHub Actions CI, Docker Compose
+- **Server deployment:** Ansible playbook that runs the API as a rootless Podman container under systemd, tested in CI
 
 > Educational project, not a medical device. The score is not a diagnosis.
 
@@ -138,6 +139,28 @@ cd backend/serverless
 sam build
 sam deploy --guided      # prints ApiUrl when done
 ```
+
+## Deploying to a Linux server (Ansible + Podman)
+
+`deploy/ansible/` provisions an Ubuntu host and runs the API as a **rootless Podman container managed by systemd**.
+
+```bash
+cd deploy/ansible
+pip install ansible-core
+ansible-galaxy collection install -r requirements.yml
+ansible-playbook site.yml      # provision + deploy (inventory/local.ini targets this machine)
+ansible-playbook verify.yml    # health, crash recovery, data persistence
+```
+
+What the playbook does:
+
+- **`base` role:** installs Podman, `uidmap` and `ufw`; creates a `screener` service account with its own subordinate uid/gid range; turns on systemd **lingering** so the account's user services start at boot without a login; sets the firewall to deny incoming traffic except SSH (rate-limited) and the API port.
+- **`screener` role:** copies the backend, builds the image **as the service account** (rootless, so the container never runs as host root), and installs a **Quadlet** unit at `/etc/containers/systemd/users/<uid>/screener.container`. Root owns the file, so the service account can't change how it is run, but systemd generates `screener.service` in the account's own **rootless user manager**.
+- **Container hardening** in the unit: read-only root filesystem, all capabilities dropped, `no-new-privileges`, and a health check that kills an unhealthy container so systemd restarts it (`Restart=always`). Screenings are stored in SQLite on a host directory, so they survive restarts and image rebuilds. The unit also pins `XDG_RUNTIME_DIR`/`XDG_CONFIG_HOME`/`XDG_DATA_HOME`: GitHub's runner image sets them globally in `/etc/environment`, which pointed Podman at another user's directories until the unit overrode them.
+
+The image is rebuilt only when the copied source changes, and changes to the image or unit trigger one restart through a handler.
+
+CI's `ansible` job runs this on a fresh GitHub Actions Ubuntu runner on every push: `ansible-lint` (production profile), the deploy, a **second run that must report `changed=0`** (idempotence), and `verify.yml`. That checks the container runs as the service account, the firewall is active, scores a screening, kills the container and waits for systemd to bring it back, restarts the service, and confirms the screening is still there.
 
 ## Limitations and next steps
 
