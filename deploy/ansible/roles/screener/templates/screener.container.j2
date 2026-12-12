@@ -1,0 +1,29 @@
+# {{ ansible_managed }}
+# Quadlet unit: systemd generates screener.service from this file.
+[Unit]
+Description=Heart disease risk screener API
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image={{ screener_image }}
+ContainerName=screener
+PublishPort={{ screener_port }}:8000
+Volume={{ screener_data_dir }}:/data:Z
+Environment=DATABASE_URL=sqlite:////data/screenings.db
+HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"
+HealthInterval=30s
+HealthRetries=3
+HealthOnFailure=kill
+ReadOnly=true
+Tmpfs=/tmp
+DropCapability=ALL
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=2
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

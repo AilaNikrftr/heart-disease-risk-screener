@@ -1,0 +1,7 @@
+---
+screener_user: screener
+screener_subid_start: 200000
+screener_port: 8000
+screener_image: localhost/heart-risk-api:latest
+# Directory containing the backend Dockerfile, on the control machine.
+screener_build_context: "{{ playbook_dir }}/../../backend"

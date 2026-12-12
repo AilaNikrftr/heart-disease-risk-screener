@@ -1,0 +1,103 @@
+---
+# Checks a deployed host: the API answers, data survives a restart, and
+# systemd brings the container back after it is killed.
+- name: Verify the deployment
+  hosts: screener
+  become: true
+  vars:
+    api: "http://127.0.0.1:{{ screener_port }}/api"
+    user_env:
+      XDG_RUNTIME_DIR: "/run/user/{{ screener_uid }}"
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ screener_uid }}/bus"
+  tasks:
+    - name: Look up the service account's uid
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ screener_user }}"
+
+    - name: Remember the uid
+      ansible.builtin.set_fact:
+        screener_uid: "{{ ansible_facts.getent_passwd[screener_user][1] }}"
+
+    - name: The container runs as the service account, not root
+      ansible.builtin.command: ps -o user= -C conmon
+      register: conmon_owner
+      changed_when: false
+      failed_when: conmon_owner.stdout_lines | unique != [screener_user]
+
+    - name: The firewall is active and allows the API port
+      ansible.builtin.command: ufw status
+      register: ufw_status
+      changed_when: false
+      failed_when: >-
+        'Status: active' not in ufw_status.stdout or
+        (screener_port | string) + '/tcp' not in ufw_status.stdout
+
+    - name: Wait for the API to report a loaded model
+      ansible.builtin.uri:
+        url: "{{ api }}/health"
+      register: health
+      until: health.status == 200 and health.json.model_loaded
+      retries: 30
+      delay: 2
+
+    - name: Score a screening
+      ansible.builtin.uri:
+        url: "{{ api }}/screenings"
+        method: POST
+        body_format: json
+        status_code: 201
+        body:
+          age: 61
+          sex: male
+          bmi: 31.2
+          systolic_bp: 150
+          diastolic_bp: 92
+          total_cholesterol: 240
+          hdl_cholesterol: 38
+          current_smoker: true
+          diabetes: true
+      register: created
+
+    - name: Kill the container to simulate a crash
+      ansible.builtin.command: podman kill screener
+      become: true
+      become_user: "{{ screener_user }}"
+      environment: "{{ user_env }}"
+      changed_when: true
+
+    - name: Wait for systemd to restart it and the API to answer again
+      ansible.builtin.uri:
+        url: "{{ api }}/health"
+      register: health_after
+      until: health_after.status == 200 and health_after.json.model_loaded
+      retries: 30
+      delay: 2
+
+    - name: Restart the service
+      ansible.builtin.systemd_service:
+        name: screener.service
+        scope: user
+        state: restarted
+      become: true
+      become_user: "{{ screener_user }}"
+      environment: "{{ user_env }}"
+
+    - name: Wait for the API after the restart
+      ansible.builtin.uri:
+        url: "{{ api }}/health"
+      register: health_restarted
+      until: health_restarted.status == 200
+      retries: 30
+      delay: 2
+
+    - name: Read the screening history
+      ansible.builtin.uri:
+        url: "{{ api }}/screenings"
+      register: history
+
+    - name: The screening survived the crash and the restart (stored on the host volume)
+      ansible.builtin.assert:
+        that:
+          - created.json.id in (history.json | map(attribute='id') | list)
+        fail_msg: "Screening {{ created.json.id }} was lost"
