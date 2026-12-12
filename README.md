@@ -98,6 +98,7 @@ The backend tests never download NHANES. They generate small tables with the sam
 | `GET` | `/api/screenings?limit=20` | Recent screenings, newest first |
 | `GET` | `/api/screenings/{id}/fhir` | The screening as a FHIR R4 Bundle (`application/fhir+json`) |
 | `DELETE` | `/api/screenings/{id}` | Delete a screening |
+| `GET` | `/metrics` | Prometheus metrics (text format) |
 
 Interactive docs: http://localhost:8000/docs
 
@@ -110,6 +111,41 @@ Interactive docs: http://localhost:8000/docs
 - an anonymous **Patient** (gender only, no name or identifiers) as the required subject
 
 The tests validate every exported bundle with the `fhir.resources` R4B models.
+
+## Observability
+
+`backend/app/observability.py` gives every app instance its own Prometheus registry and OpenTelemetry tracer provider.
+
+- **Metrics** at `/metrics`: `http_requests_total{method,route,status}`, `http_request_duration_seconds` (histogram), `screenings_created_total{band}` and `model_loaded`. Requests are labelled by **route template** (`/api/screenings/{screening_id}/fhir`), never the raw path, so screening ids don't create new time series. Scrapes of `/metrics` aren't counted.
+- **Structured logs**: one JSON line per request on stdout with `request_id`, `trace_id`, route, status and duration. The `X-Request-ID` header is echoed back (or generated if missing or unsafe). Health answers are never logged, only the risk band.
+- **Tracing**: a server span per request and a `model.predict` child span. `OTEL_TRACES_EXPORTER=console` prints finished spans; the tests use an in-memory exporter.
+
+`tests/test_observability.py` checks the labels, the histogram counts, per-app registries, request-id handling, that log lines and spans share a trace id, and that server errors mark the span as failed.
+
+## Kubernetes (Helm)
+
+`deploy/helm/heart-risk-api` deploys the API:
+
+- **Deployment** with readiness/liveness probes on `/api/health`, resource requests/limits, a non-root UID (10001), a read-only root filesystem and all capabilities dropped
+- **PersistentVolumeClaim** for the SQLite file. SQLite has a single writer, so the chart runs one replica with the `Recreate` strategy
+- **Service** (ClusterIP) and `prometheus.io/*` scrape annotations
+- a **`helm test`** pod that checks the model is loaded
+
+`deploy/kind-smoke.sh` runs the whole thing on a local [kind](https://kind.sigs.k8s.io/) cluster: build and load the image, `helm upgrade --install --wait`, `helm test`, score a screening through the Service, check the counters on `/metrics` and the JSON log line for its request id, then delete the pod and confirm the screening is still there after the replacement pod mounts the same volume. CI runs this on every push (`kubernetes` job).
+
+```bash
+./deploy/kind-smoke.sh          # needs docker, kind, kubectl, helm
+kind delete cluster --name screener
+```
+
+### Rollbacks
+
+`deploy/kind-rollback.sh` runs after the smoke test (also in CI) and checks two ways a release gets undone:
+
+1. **Manual rollback:** a config upgrade (`LOG_LEVEL=DEBUG`) creates a new Helm revision, then `helm rollback` returns to the previous one and the script checks the Deployment has the old value again.
+2. **Automatic rollback of a failed release:** an upgrade to an image tag that doesn't exist runs with `--rollback-on-failure` (`--atomic` before Helm 4). The new pod never gets ready, so the readiness wait times out and Helm rolls back on its own. The script then checks the release history shows the failed revision followed by a deployed rollback, the Deployment is back on the old image, and the stored screenings are still served.
+
+With one replica and the `Recreate` strategy (SQLite allows one writer), a failed upgrade causes a short outage until the rollback finishes. A multi-replica service on a shared database would use `RollingUpdate`, so the old pods keep serving while the new ones fail their readiness checks.
 
 ## Serverless deployment (AWS)
 

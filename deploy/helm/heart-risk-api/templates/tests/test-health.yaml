@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "heart-risk-api.fullname" . }}-test-health
+  labels:
+    {{- include "heart-risk-api.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  containers:
+    - name: check
+      image: busybox:1.36
+      command:
+        - sh
+        - -c
+        - >-
+          wget -qO- http://{{ include "heart-risk-api.fullname" . }}:{{ .Values.service.port }}/api/health
+          | grep -q '"model_loaded":true'

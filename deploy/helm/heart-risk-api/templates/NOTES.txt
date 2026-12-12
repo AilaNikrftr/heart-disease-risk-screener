@@ -1,0 +1,5 @@
+The API is running as {{ include "heart-risk-api.fullname" . }}.
+
+  kubectl port-forward svc/{{ include "heart-risk-api.fullname" . }} 8000:{{ .Values.service.port }}
+  curl localhost:8000/api/health
+  curl localhost:8000/metrics
