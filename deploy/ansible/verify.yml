@@ -8,6 +8,8 @@
     api: "http://127.0.0.1:{{ screener_port }}/api"
     user_env:
       HOME: "/home/{{ screener_user }}"
+      XDG_CONFIG_HOME: "/home/{{ screener_user }}/.config"
+      XDG_DATA_HOME: "/home/{{ screener_user }}/.local/share"
       XDG_RUNTIME_DIR: "/run/user/{{ screener_uid }}"
       DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ screener_uid }}/bus"
   tasks:
