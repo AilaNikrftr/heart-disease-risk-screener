@@ -93,6 +93,8 @@ jobs:
         env:
           SKIP_CLUSTER: "1"
         run: ./deploy/kind-smoke.sh
+      - name: Helm rollback and failed-release auto-rollback
+        run: ./deploy/kind-rollback.sh
       - name: Show pods and logs on failure
         if: failure()
         run: |
