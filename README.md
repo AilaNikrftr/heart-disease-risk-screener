@@ -138,6 +138,15 @@ The tests validate every exported bundle with the `fhir.resources` R4B models.
 kind delete cluster --name screener
 ```
 
+### Rollbacks
+
+`deploy/kind-rollback.sh` runs after the smoke test (also in CI) and checks two ways a release gets undone:
+
+1. **Manual rollback:** a config upgrade (`LOG_LEVEL=DEBUG`) creates a new Helm revision, then `helm rollback` returns to the previous one and the script checks the Deployment has the old value again.
+2. **Automatic rollback of a failed release:** an upgrade to an image tag that doesn't exist runs with `--rollback-on-failure` (`--atomic` before Helm 4). The new pod never gets ready, so the readiness wait times out and Helm rolls back on its own. The script then checks the release history shows the failed revision followed by a deployed rollback, the Deployment is back on the old image, and the stored screenings are still served.
+
+With one replica and the `Recreate` strategy (SQLite allows one writer), a failed upgrade causes a short outage until the rollback finishes. A multi-replica service on a shared database would use `RollingUpdate`, so the old pods keep serving while the new ones fail their readiness checks.
+
 ## Serverless deployment (AWS)
 
 `backend/serverless/` runs the same model and validation code as a serverless API:
