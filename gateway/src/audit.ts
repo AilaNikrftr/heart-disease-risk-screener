@@ -61,7 +61,8 @@ export class MemoryAuditStore implements AuditStore {
   readonly entries: (AuditEntry & { at: number })[] = []
 
   async record(entry: AuditEntry): Promise<void> {
-    this.entries.push({ ...entry, at: Date.now() })
+    // Whole milliseconds, same as the MySQL INT column.
+    this.entries.push({ ...entry, latencyMs: Math.round(entry.latencyMs), at: Date.now() })
   }
 
   async stats(windowHours: number): Promise<AuditStats> {

@@ -22,6 +22,11 @@ export interface GatewayOptions {
   /** Screenings allowed per client IP per minute. */
   screeningsPerMinute?: number
   logger?: boolean
+  /**
+   * Trust X-Forwarded-For from a proxy in front (nginx). Without it every
+   * client behind the proxy shares nginx's IP and therefore one rate-limit bucket.
+   */
+  trustProxy?: boolean | string
 }
 
 const REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/
@@ -32,6 +37,7 @@ export async function buildApp(opts: GatewayOptions): Promise<FastifyInstance> {
 
   const app = Fastify({
     logger: opts.logger ?? false,
+    trustProxy: opts.trustProxy ?? false,
     // Reuse the caller's id when it's well formed so one id follows a request
     // from the browser through nginx, this gateway and FastAPI.
     genReqId: (req) => {

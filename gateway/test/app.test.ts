@@ -82,6 +82,26 @@ describe('POST /api/screenings', () => {
   })
 })
 
+describe('behind a proxy', () => {
+  it('gives each forwarded client its own rate-limit bucket', async () => {
+    const proxied = await buildApp({ upstreamUrl: upstream.url, screeningsPerMinute: 1, trustProxy: true })
+    const post = (ip: string) =>
+      proxied.inject({
+        method: 'POST',
+        url: '/api/screenings',
+        payload: validInput,
+        headers: { 'x-forwarded-for': ip },
+      })
+    try {
+      expect((await post('203.0.113.1')).statusCode).toBe(201)
+      expect((await post('203.0.113.2')).statusCode).toBe(201)
+      expect((await post('203.0.113.1')).statusCode).toBe(429)
+    } finally {
+      await proxied.close()
+    }
+  })
+})
+
 describe('request ids', () => {
   it('passes a well-formed incoming id upstream and echoes it back', async () => {
     const res = await app.inject({

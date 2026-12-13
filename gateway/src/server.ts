@@ -11,6 +11,8 @@ const app = await buildApp({
   audit,
   screeningsPerMinute: Number(process.env.SCREENINGS_PER_MINUTE ?? 30),
   logger: true,
+  // 'true' trusts any proxy; or give the proxy's address/CIDR, e.g. '172.16.0.0/12'.
+  trustProxy: process.env.TRUST_PROXY === 'true' ? true : (process.env.TRUST_PROXY || false),
 })
 app.log.info({ upstreamUrl, audit: auditDbUrl ? 'mysql' : 'memory' }, 'gateway starting')
 
