@@ -3,12 +3,22 @@ services:
     build: ./backend
     volumes:
       - screenings:/data
+  gateway:
+    build: ./gateway
+    environment:
+      UPSTREAM_URL: http://api:8000
+      # Only nginx can reach the gateway, so trust its X-Forwarded-For for per-client rate limits.
+      TRUST_PROXY: "true"
+      # Set AUDIT_DB_URL (mysql://user:pass@host:3306/db) to keep the audit log in MySQL;
+      # without it the gateway keeps it in memory.
+    depends_on:
+      - api
   web:
     build: ./frontend
     ports:
       - "8080:80"
     depends_on:
-      - api
+      - gateway
 
 volumes:
   screenings:

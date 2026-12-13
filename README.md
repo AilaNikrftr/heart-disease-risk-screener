@@ -6,6 +6,7 @@ A full-stack web app that screens adults for coronary heart disease risk from ni
 
 - **Model:** scikit-learn logistic regression trained on the CDC's **NHANES 2015–2016** survey (adults 20+)
 - **API:** FastAPI, with screenings stored in SQLite
+- **Gateway:** Node.js + TypeScript **Fastify** service in front of the API (validation, rate limiting, request ids, MySQL audit log), managed with **pnpm**
 - **Frontend:** React + TypeScript (Vite)
 - **Interoperability:** each screening exports as a **FHIR R4** Bundle (RiskAssessment + LOINC-coded Observations)
 - **Serverless option:** the same model on **AWS Lambda + API Gateway**, with results in **DynamoDB** and batch scoring through **SQS** (SAM template)
@@ -16,7 +17,7 @@ A full-stack web app that screens adults for coronary heart disease risk from ni
 ## How it works
 
 ```
-React form ──POST /api/screenings──▶ FastAPI ──▶ scikit-learn pipeline ──▶ score + top factors
+React form ──▶ nginx ──▶ Fastify gateway (Node.js) ──▶ FastAPI ──▶ scikit-learn pipeline ──▶ score + top factors
                                         │
                                         └──▶ SQLite (screening history)
 ```
@@ -100,6 +101,38 @@ The backend tests never download NHANES. They generate small tables with the sam
 | `DELETE` | `/api/screenings/{id}` | Delete a screening |
 
 Interactive docs: http://localhost:8000/docs
+
+## Node.js gateway
+
+`gateway/` is a small **Fastify** service (Node.js 22, TypeScript, pnpm) that sits between nginx and FastAPI. The browser never talks to the Python service directly.
+
+What it does on each request:
+
+- **Validates input with JSON Schema** (`src/schemas.ts`), using the same ranges as the pydantic model plus the two cross-field rules (diastolic < systolic, HDL < total cholesterol). Unknown fields are rejected, matching `extra="forbid"` (Fastify would silently strip them by default). Bad requests never reach the model.
+- **Answers errors in FastAPI's shape** (`422 {"detail": [{"loc", "msg", "type"}]}`), so the React client's error formatting works unchanged.
+- **Rate-limits screenings** per client IP (`@fastify/rate-limit`, 30/min by default). Behind nginx it trusts `X-Forwarded-For` (`TRUST_PROXY`); otherwise every user would share nginx's IP and one bucket.
+- **Carries a request id** end to end: it reuses a well-formed incoming `x-request-id` or makes a UUID, sends it upstream, returns it, and logs it (pino JSON logs).
+- **Maps upstream failures**: a timeout becomes `504`, an unreachable service `502`. Other upstream statuses (404, 204, FHIR content type) pass through unchanged.
+- **Writes an audit row** per API call to **MySQL** (`mysql2`, table created on start-up): request id, route, status, latency and the risk band. The health answers are never copied there. The write happens after the response is queued, and a failed write is logged and doesn't fail the request.
+- `GET /api/gateway/stats?hours=24` reports totals by status class and band, plus p50/p95 latency. `GET /healthz` is liveness; `GET /readyz` checks the model service and the audit database.
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `UPSTREAM_URL` | `http://localhost:8000` | FastAPI base URL |
+| `PORT` | `3000` | Listen port |
+| `AUDIT_DB_URL` | unset (in-memory) | `mysql://user:pass@host:3306/db` |
+| `SCREENINGS_PER_MINUTE` | `30` | Rate limit per client |
+| `TRUST_PROXY` | unset | `true`, or the proxy's address/CIDR |
+
+```bash
+cd gateway
+corepack enable          # provides the pinned pnpm version
+pnpm install
+pnpm dev                 # tsx watch, needs the API on :8000
+pnpm test                # Vitest; add TEST_MYSQL_URL to run the MySQL tests too
+```
+
+Tests (`gateway/test`): 21 Vitest cases that use `fastify.inject` against a fake upstream (validation, 422 shape, rate limiting with and without a proxy, request ids, 502/504, pass-through, audit content, stats), plus 4 that run against a real MySQL 8.4 (CI starts it as a service container). They use `?allowPublicKeyRetrieval=true` because that local container has no TLS; a real deployment should connect over TLS instead.
 
 ## FHIR export
 
