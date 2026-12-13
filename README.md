@@ -84,8 +84,10 @@ npm run dev                 # http://localhost:5173, proxies /api to :8000
 
 ```bash
 cd backend && pytest        # features, training, API, FHIR export, Lambda handlers
-cd frontend && npm test     # form, results, error messages
+cd frontend && npm test     # form, results, error messages, accessibility (axe-core)
 ```
+
+**Accessibility:** `frontend/src/a11y.test.tsx` runs **axe-core** with the WCAG 2.1 A/AA rule set on each state of the app (empty form, result card + history, error message) and fails CI on any violation. One more test checks that the setup really catches a missing label, so a config change can't silently turn the rules off. jsdom can't measure colour contrast, so that rule is off here and needs a real-browser check.
 
 The backend tests never download NHANES. They generate small tables with the same columns and codes, where risk factors really do raise heart disease rates, so the tests can check that training finds a signal.
 
