@@ -6,7 +6,7 @@ A full-stack web app that screens adults for coronary heart disease risk from ni
 
 - **Model:** scikit-learn logistic regression trained on the CDC's **NHANES 2015–2016** survey (adults 20+)
 - **API:** FastAPI, with screenings stored in SQLite
-- **Gateway:** Node.js + TypeScript **Fastify** service in front of the API (validation, rate limiting, request ids, MySQL audit log), managed with **pnpm**
+- **Gateway:** Node.js + TypeScript **Fastify** service in front of the API (validation, rate limiting, request ids, MySQL audit log, **Redis** cache and shared rate-limit counters), managed with **pnpm**
 - **Frontend:** React + TypeScript (Vite)
 - **Interoperability:** each screening exports as a **FHIR R4** Bundle (RiskAssessment + LOINC-coded Observations)
 - **Serverless option:** the same model on **AWS Lambda + API Gateway**, with results in **DynamoDB** and batch scoring through **SQS** (SAM template)
@@ -114,6 +114,9 @@ What it does on each request:
 - **Carries a request id** end to end: it reuses a well-formed incoming `x-request-id` or makes a UUID, sends it upstream, returns it, and logs it (pino JSON logs).
 - **Maps upstream failures**: a timeout becomes `504`, an unreachable service `502`. Other upstream statuses (404, 204, FHIR content type) pass through unchanged.
 - **Writes an audit row** per API call to **MySQL** (`mysql2`, table created on start-up): request id, route, status, latency and the risk band. The health answers are never copied there. The write happens after the response is queued, and a failed write is logged and doesn't fail the request.
+- **Caches FHIR exports in Redis** (cache-aside, `src/cache.ts`). An export is built only from the stored screening, so it can't change while the screening exists. The first request goes to FastAPI and stores the response (status, content type, body) under `screener:gateway:cache:fhir:<id>` with a TTL (`SET … EX`). Later requests are answered from Redis (`x-cache: HIT`), from any gateway replica. Only `200` responses are cached, so a `404` for an id that doesn't exist yet is never stuck in the cache. A `DELETE` that returns `204`/`404` removes the entry, and the TTL bounds anything a concurrent read put back.
+- **Shares rate-limit counters through Redis.** With `REDIS_URL` set, `@fastify/rate-limit` keeps its counters in Redis, so N replicas enforce one budget per client instead of N budgets.
+- **Fails open when Redis is down.** The client is created with no offline queue and one retry per command, so a Redis error fails in milliseconds instead of hanging. A failed cache read or write is logged and the request goes to FastAPI. The rate limiter skips counting (`skipOnError`) rather than refusing every user. `/readyz` reports the cache under `optional`, and Redis being down doesn't make the gateway unready.
 - `GET /api/gateway/stats?hours=24` reports totals by status class and band, plus p50/p95 latency. `GET /healthz` is liveness; `GET /readyz` checks the model service and the audit database.
 
 | Env var | Default | Meaning |
@@ -123,16 +126,18 @@ What it does on each request:
 | `AUDIT_DB_URL` | unset (in-memory) | `mysql://user:pass@host:3306/db` |
 | `SCREENINGS_PER_MINUTE` | `30` | Rate limit per client |
 | `TRUST_PROXY` | unset | `true`, or the proxy's address/CIDR |
+| `REDIS_URL` | unset (in-process cache and counters) | `redis://host:6379/0` |
+| `FHIR_CACHE_TTL_SECONDS` | `300` | How long a cached FHIR export is kept |
 
 ```bash
 cd gateway
 corepack enable          # provides the pinned pnpm version
 pnpm install
 pnpm dev                 # tsx watch, needs the API on :8000
-pnpm test                # Vitest; add TEST_MYSQL_URL to run the MySQL tests too
+pnpm test                # Vitest; add TEST_MYSQL_URL / TEST_REDIS_URL to run the MySQL / Redis tests too
 ```
 
-Tests (`gateway/test`): 21 Vitest cases that use `fastify.inject` against a fake upstream (validation, 422 shape, rate limiting with and without a proxy, request ids, 502/504, pass-through, audit content, stats), plus 4 that run against a real MySQL 8.4 (CI starts it as a service container). They use `?allowPublicKeyRetrieval=true` because that local container has no TLS; a real deployment should connect over TLS instead.
+Tests (`gateway/test`): 21 Vitest cases that use `fastify.inject` against a fake upstream (validation, 422 shape, rate limiting with and without a proxy, request ids, 502/504, pass-through, audit content, stats). 7 cover the cache with the in-memory backend (hit/miss, one entry per id, errors not cached, invalidation on delete, TTL expiry with an injected clock, audit of hits, failing open). 4 run against a real MySQL 8.4 and 5 against a real Redis 7.4 (CI starts both as service containers). The Redis tests run two gateway instances on one Redis: a shared rate-limit budget, a cache hit on the replica that didn't fill it, the TTL and delete, a corrupt entry treated as a miss, and the gateway still serving after its Redis connection drops. They use `?allowPublicKeyRetrieval=true` because that local container has no TLS; a real deployment should connect over TLS instead.
 
 ## FHIR export
 

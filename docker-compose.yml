@@ -11,8 +11,15 @@ services:
       TRUST_PROXY: "true"
       # Set AUDIT_DB_URL (mysql://user:pass@host:3306/db) to keep the audit log in MySQL;
       # without it the gateway keeps it in memory.
+      # Rate-limit counters and cached FHIR exports live in Redis, shared by every gateway replica.
+      REDIS_URL: redis://redis:6379/0
     depends_on:
       - api
+      - redis
+  redis:
+    image: redis:7.4-alpine
+    # A cache only: no persistence, and the oldest keys are evicted when it's full.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
   web:
     build: ./frontend
     ports:
