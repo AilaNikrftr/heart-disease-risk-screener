@@ -16,12 +16,11 @@ describe.skipIf(!url)('with a shared Redis', () => {
   let replicas: FastifyInstance[]
 
   // Two gateway instances on one Redis, like two replicas behind a load balancer.
-  async function startReplicas(n: number) {
-    replicas = []
-    for (let i = 0; i < n; i++) {
-      replicas.push(await buildApp({ upstreamUrl: upstream.url, redis, screeningsPerMinute: 3, fhirCacheTtlSeconds: 30 }))
-    }
-    return replicas
+  async function startReplicas(): Promise<[FastifyInstance, FastifyInstance]> {
+    const start = () => buildApp({ upstreamUrl: upstream.url, redis, screeningsPerMinute: 3, fhirCacheTtlSeconds: 30 })
+    const pair: [FastifyInstance, FastifyInstance] = [await start(), await start()]
+    replicas = [...pair]
+    return pair
   }
 
   beforeAll(async () => {
@@ -43,7 +42,7 @@ describe.skipIf(!url)('with a shared Redis', () => {
   })
 
   it('shares one rate-limit budget across replicas', async () => {
-    const [a, b] = await startReplicas(2)
+    const [a, b] = await startReplicas()
     const statuses: number[] = []
     for (const app of [a, b, a, b]) {
       statuses.push((await app.inject({ method: 'POST', url: '/api/screenings', payload: validInput })).statusCode)
@@ -55,7 +54,7 @@ describe.skipIf(!url)('with a shared Redis', () => {
   })
 
   it('a FHIR export cached by one replica is a hit on the other', async () => {
-    const [a, b] = await startReplicas(2)
+    const [a, b] = await startReplicas()
     expect((await a.inject({ method: 'GET', url: '/api/screenings/9/fhir' })).headers['x-cache']).toBe('MISS')
     const fromB = await b.inject({ method: 'GET', url: '/api/screenings/9/fhir' })
     expect(fromB.headers['x-cache']).toBe('HIT')
@@ -65,7 +64,7 @@ describe.skipIf(!url)('with a shared Redis', () => {
   })
 
   it('stores entries with a TTL and removes them on delete through any replica', async () => {
-    const [a, b] = await startReplicas(2)
+    const [a, b] = await startReplicas()
     await a.inject({ method: 'GET', url: '/api/screenings/9/fhir' })
     const ttl = await redis.ttl('screener:gateway:cache:fhir:9')
     expect(ttl).toBeGreaterThan(0)
