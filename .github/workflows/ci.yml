@@ -58,9 +58,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       # Local service container without TLS, so mysql2 may fetch the server's RSA key.
       TEST_MYSQL_URL: mysql://root:test@127.0.0.1:3306/gateway?allowPublicKeyRetrieval=true
+      TEST_REDIS_URL: redis://127.0.0.1:6379/0
     steps:
       - uses: actions/checkout@v4
       - run: corepack enable
