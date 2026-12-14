@@ -201,7 +201,11 @@ describe('audit and stats', () => {
 
   it('reports ready when upstream and the audit store are up', async () => {
     const res = await app.inject({ method: 'GET', url: '/readyz' })
-    expect(res.json()).toEqual({ ready: true, checks: { model_service: 'ok', audit_db: 'ok' } })
+    expect(res.json()).toEqual({
+      ready: true,
+      checks: { model_service: 'ok', audit_db: 'ok' },
+      optional: { cache: 'ok' },
+    })
   })
 })
 
