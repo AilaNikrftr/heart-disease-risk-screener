@@ -116,22 +116,27 @@ def main() -> None:
     assert len(panels) == 8, len(panels)
     print(f"ok   dashboard provisioned with {len(panels)} panels")
 
-    # Run every panel's query through Grafana, as the browser would.
-    empty = []
-    for panel in panels:
+    # Run every panel's query through Grafana, as the browser would. Grafana aligns
+    # range queries to the step, so series that started seconds ago only show up
+    # after the next step boundary: retry each panel for a while before failing.
+    def panel_points(panel: dict) -> int:
+        total = 0
         for t in panel["targets"]:
             query = {
                 "refId": t["refId"], "datasource": t["datasource"], "expr": t["expr"],
-                "range": True, "instant": False, "intervalMs": 15000, "maxDataPoints": 100,
+                "range": True, "instant": False, "intervalMs": 5000, "maxDataPoints": 200,
             }
             status, res = grafana("POST", "/api/ds/query", {"queries": [query], "from": "now-10m", "to": "now"})
             assert status == 200, (panel["title"], status, res)
             frames = res["results"][t["refId"]].get("frames", [])
-            points = sum(len(f["data"]["values"][1]) for f in frames if len(f["data"]["values"]) > 1)
-            print(f"     {panel['title']}: {len(frames)} series, {points} points")
-            if points == 0:
-                empty.append(panel["title"])
-    assert not empty, f"panels with no data: {empty}"
+            total += sum(
+                sum(v is not None for v in f["data"]["values"][1]) for f in frames if len(f["data"]["values"]) > 1
+            )
+        return total
+
+    for panel in panels:
+        points = wait_for(f"panel '{panel['title']}' has data", lambda: panel_points(panel), timeout=90, every=5)
+        print(f"     {points} points")
     print("ok   every dashboard panel returns data")
 
 
