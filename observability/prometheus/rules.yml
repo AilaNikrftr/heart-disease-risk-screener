@@ -7,9 +7,11 @@ groups:
         expr: sum by (route) (rate(http_requests_total{route!="/metrics"}[5m]))
 
       # Share of API requests that failed with a 5xx (4xx are the client's fault).
+      # `or vector(0)`: with no 5xx series at all the ratio is 0, not missing, so a
+      # healthy service shows 0% instead of "No data".
       - record: job:http_5xx_ratio:rate5m
         expr: |
-          sum(rate(http_requests_total{route!="/metrics", status=~"5.."}[5m]))
+          (sum(rate(http_requests_total{route!="/metrics", status=~"5.."}[5m])) or vector(0))
             /
           sum(rate(http_requests_total{route!="/metrics"}[5m]))
 

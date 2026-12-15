@@ -78,6 +78,22 @@ tests:
               summary: "More than 5% of API requests are failing"
               description: "5xx ratio over 5 minutes is 10%."
 
+  - name: No errors at all gives a 0% ratio, not an empty result
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{route="/api/screenings", method="POST", status="201"}'
+        values: "0+60x10"
+    promql_expr_test:
+      - expr: job:http_5xx_ratio:rate5m
+        eval_time: 6m
+        exp_samples:
+          - labels: 'job:http_5xx_ratio:rate5m'
+            value: 0
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ScreenerHighErrorRate
+        exp_alerts: []
+
   - name: One failure on an idle service does not page
     interval: 1m
     input_series:
