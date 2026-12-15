@@ -135,7 +135,18 @@ def main() -> None:
         return total
 
     for panel in panels:
-        points = wait_for(f"panel '{panel['title']}' has data", lambda: panel_points(panel), timeout=90, every=5)
+        try:
+            points = wait_for(f"panel '{panel['title']}' has data", lambda: panel_points(panel), timeout=90, every=5)
+        except SystemExit:
+            # Show what Prometheus and Grafana each return for this panel, then fail.
+            t = panel["targets"][0]
+            print("     prometheus instant:", json.dumps(prom_query(t["expr"]))[:600])
+            _, res = grafana("POST", "/api/ds/query", {"queries": [{
+                "refId": t["refId"], "datasource": t["datasource"], "expr": t["expr"],
+                "range": True, "instant": False, "intervalMs": 5000, "maxDataPoints": 200,
+            }], "from": "now-10m", "to": "now"})
+            print("     grafana raw:", json.dumps(res)[:1500])
+            raise
         print(f"     {points} points")
     print("ok   every dashboard panel returns data")
 
