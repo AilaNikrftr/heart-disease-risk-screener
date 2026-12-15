@@ -34,19 +34,22 @@ SCREENING = {
 EXPECTED_ALERTS = {"ScreenerApiDown", "ScreenerModelNotLoaded", "ScreenerHighErrorRate", "ScreenerSlowScreenings"}
 
 
+def parse(raw: bytes):
+    # Some endpoints (Prometheus /-/ready) answer in plain text; only JSON is parsed.
+    try:
+        return json.loads(raw) if raw else None
+    except ValueError:
+        return None
+
+
 def call(method: str, url: str, body: dict | None = None, headers: dict | None = None) -> tuple[int, dict | list | None]:
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json", **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=10) as res:
-            raw = res.read()
-            return res.status, json.loads(raw) if raw else None
+            return res.status, parse(res.read())
     except urllib.error.HTTPError as err:
-        raw = err.read()
-        try:
-            return err.code, json.loads(raw)
-        except ValueError:
-            return err.code, None
+        return err.code, parse(err.read())
 
 
 def wait_for(what: str, check, timeout: float = 180, every: float = 3):
