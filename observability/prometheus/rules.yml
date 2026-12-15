@@ -1,0 +1,63 @@
+# Recording rules feed the Grafana dashboard; alerts cover the failure modes
+# that matter for this service. Unit tests: rules_test.yml (promtool test rules).
+groups:
+  - name: screener-api.recording
+    rules:
+      - record: route:http_requests:rate5m
+        expr: sum by (route) (rate(http_requests_total{route!="/metrics"}[5m]))
+
+      # Share of API requests that failed with a 5xx (4xx are the client's fault).
+      # `or vector(0)`: with no 5xx series at all the ratio is 0, not missing, so a
+      # healthy service shows 0% instead of "No data".
+      - record: job:http_5xx_ratio:rate5m
+        expr: |
+          (sum(rate(http_requests_total{route!="/metrics", status=~"5.."}[5m])) or vector(0))
+            /
+          sum(rate(http_requests_total{route!="/metrics"}[5m]))
+
+      - record: route:http_request_duration_seconds:p95_5m
+        expr: |
+          histogram_quantile(0.95,
+            sum by (route, le) (rate(http_request_duration_seconds_bucket{route!="/metrics"}[5m])))
+
+  - name: screener-api.alerts
+    rules:
+      - alert: ScreenerApiDown
+        expr: up{job="screener-api"} == 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "Screener API is not answering scrapes"
+          description: "Prometheus has failed to scrape {{ $labels.instance }} for over a minute."
+
+      - alert: ScreenerModelNotLoaded
+        expr: model_loaded == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Risk model is not loaded"
+          description: "The API is up but has no model, so every screening returns 503."
+
+      - alert: ScreenerHighErrorRate
+        # The traffic floor keeps one failed request on an idle service from paging anyone.
+        expr: |
+          job:http_5xx_ratio:rate5m > 0.05
+            and
+          sum(rate(http_requests_total{route!="/metrics"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "More than 5% of API requests are failing"
+          description: "5xx ratio over 5 minutes is {{ $value | humanizePercentage }}."
+
+      - alert: ScreenerSlowScreenings
+        expr: route:http_request_duration_seconds:p95_5m{route="/api/screenings"} > 1
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Screening p95 latency is over 1 s"
+          description: "p95 for {{ $labels.route }} is {{ $value | humanizeDuration }}."
