@@ -82,19 +82,27 @@ def main() -> None:
     wait_for("Prometheus ready", lambda: call("GET", f"{PROM}/-/ready")[0] == 200)
     wait_for("Grafana healthy", lambda: call("GET", f"{GRAFANA}/api/health")[0] == 200)
 
-    # Traffic: 20 screenings, 5 rejected inputs (422), 5 unknown ids (404).
-    for _ in range(20):
-        assert call("POST", f"{API}/api/screenings", SCREENING)[0] == 201
-    for _ in range(5):
-        assert call("POST", f"{API}/api/screenings", {**SCREENING, "age": 5})[0] == 422
-        assert call("GET", f"{API}/api/screenings/999999/fhir")[0] == 404
-    print("ok   sent 30 requests")
-
+    # rate() needs a counter to *increase* between scrapes. A series' first sample
+    # already holds its count, so traffic sent in one burst before the first scrape
+    # reads as a rate of 0. Wait for a scrape, then send traffic in waves.
     wait_for("Prometheus target up", lambda: any(r["value"][1] == "1" for r in prom_query('up{job="screener-api"}')))
+    for wave in range(3):
+        for _ in range(7):
+            assert call("POST", f"{API}/api/screenings", SCREENING)[0] == 201
+        for _ in range(2):
+            assert call("POST", f"{API}/api/screenings", {**SCREENING, "age": 5})[0] == 422
+            assert call("GET", f"{API}/api/screenings/999999/fhir")[0] == 404
+        if wave < 2:
+            time.sleep(10)
+    print("ok   sent 33 requests in 3 waves")
+
     wait_for("screenings counted in Prometheus",
-             lambda: sum(float(r["value"][1]) for r in prom_query("screenings_created_total")) >= 20)
-    wait_for("recording rules produce data", lambda: prom_query("route:http_requests:rate5m")
-             and prom_query("route:http_request_duration_seconds:p95_5m"), timeout=90)
+             lambda: sum(float(r["value"][1]) for r in prom_query("screenings_created_total")) >= 21)
+    def positive(expr: str) -> bool:
+        return any(float(r["value"][1]) > 0 for r in prom_query(expr))
+
+    wait_for("recording rules see the traffic", lambda: positive("route:http_requests:rate5m")
+             and positive("route:http_request_duration_seconds:p95_5m"), timeout=90)
 
     _, rules = call("GET", f"{PROM}/api/v1/rules?type=alert")
     loaded = {r["name"]: r for g in rules["data"]["groups"] for r in g["rules"]}
