@@ -139,6 +139,29 @@ sam build
 sam deploy --guided      # prints ApiUrl when done
 ```
 
+## ECG signal processing (`ecg/`)
+
+A separate Python package for single-lead ECG time series. It doesn't touch the risk model: it's the signal-processing side of cardiac screening.
+
+- **Filtering** (`filters.py`): zero-phase Butterworth band-pass (5–15 Hz QRS band), 0.5 Hz high-pass for baseline wander and a 60 Hz IIR notch for mains hum, all with `sosfiltfilt`/`filtfilt` so R peaks aren't shifted.
+- **R-peak detection** (`detect.py`): Pan–Tompkins (1985). Derivative → squaring → 150 ms moving-window integration → adaptive signal/noise thresholds, a 200 ms refractory period, a T-wave slope check, and search-back when no beat is seen for 1.66 × the recent RR interval. Each detection is then moved onto the R wave of the cleaned signal (absolute value, so inverted leads work).
+- **HRV** (`hrv.py`): RR series → NN filtering (drops impossible intervals and ectopic beats > 20% from the local median) → mean NN, SDNN, RMSSD, pNN50, heart rate; for 2+ minutes, the NN series is resampled to a 4 Hz tachogram (cubic spline), detrended, and Welch LF (0.04–0.15 Hz) / HF (0.15–0.40 Hz) power and LF/HF are computed.
+- **Evaluation** (`evaluate.py`, `benchmark.py`): beat-by-beat matching against reference annotations with the ANSI/AAMI EC57 150 ms window, reporting sensitivity (Se) and positive predictivity (+P).
+
+**Tests.** 30 pytest unit tests on synthetic ECG with known beat times (`synthetic.py`: Gaussian P-QRS-T model): filter frequency responses, every beat found within 10 ms at 40–150 bpm, with baseline wander + mains + noise, inverted leads, tall T waves, a sinus pause, a low-amplitude beat recovered only by search-back, and HRV values checked against hand calculations and known LF/HF modulation.
+
+**Real data.** The CI `ecg` job downloads the [MIT-BIH Arrhythmia Database](https://physionet.org/content/mitdb/1.0.0/) (48 half-hour records, beats labelled by cardiologists) and:
+- requires Se and +P ≥ 99.5% on six clean records (100, 101, 103, 112, 117, 121)
+- benchmarks all 44 non-paced records and fails if gross Se or +P drops below 97%; the per-record table goes to the job summary
+
+```bash
+cd ecg
+pip install -r requirements-dev.txt
+pytest                                   # unit tests (offline)
+ECG_MITDB=1 pytest -m mitdb              # real-record accuracy (downloads from PhysioNet)
+python -m ecg_analysis.benchmark         # per-record Markdown table
+```
+
 ## Limitations and next steps
 
 - Heart disease is **self-reported** in NHANES, and the data is cross-sectional: people already diagnosed may have changed their habits or started medication, which weakens some associations.
