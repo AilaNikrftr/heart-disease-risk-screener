@@ -1,0 +1,13 @@
+[project]
+name = "ecg-analysis"
+version = "0.1.0"
+description = "ECG signal processing: filtering, Pan-Tompkins R-peak detection, HRV"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+addopts = "-q"
+markers = ["mitdb: needs the MIT-BIH Arrhythmia Database from PhysioNet (network)"]
+
+[tool.ruff]
+line-length = 110
