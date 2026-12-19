@@ -1,0 +1,5 @@
+dbt-core==1.12.8
+dbt-duckdb==1.12.0
+pandas>=2.2
+numpy>=1.26
+pytest>=8

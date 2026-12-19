@@ -1,0 +1,5 @@
+nhanes.duckdb
+nhanes.duckdb.wal
+nhanes/target/
+nhanes/logs/
+nhanes/dbt_packages/
