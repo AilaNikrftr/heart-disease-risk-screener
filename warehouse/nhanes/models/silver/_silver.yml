@@ -1,0 +1,128 @@
+version: 2
+
+models:
+  - name: silver_participants
+    description: One row per participant, latest bronze load wins.
+    columns:
+      - name: seqn
+        data_tests: [unique, not_null]
+      - name: sex
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["male", "female"]
+      - name: age_years
+        data_tests:
+          - not_null
+          - within_range: {arguments: {min_value: 0, max_value: 80}}
+
+  - name: silver_body_measures
+    columns:
+      - name: seqn
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('silver_participants')
+                field: seqn
+      - name: bmi
+        data_tests:
+          - within_range: {arguments: {min_value: 10, max_value: 90}}
+
+  - name: silver_bp_readings
+    description: One row per participant per blood pressure reading.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ["seqn", "reading_no"]
+    columns:
+      - name: reading_no
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+      - name: systolic_mm_hg
+        data_tests:
+          - within_range: {arguments: {min_value: 60, max_value: 270}}
+      - name: diastolic_mm_hg
+        data_tests:
+          - within_range: {arguments: {min_value: 1, max_value: 160}}
+
+  - name: silver_lab_results
+    columns:
+      - name: seqn
+        data_tests: [unique, not_null]
+      - name: hdl_cholesterol_mg_dl
+        data_tests:
+          - within_range: {arguments: {min_value: 1, max_value: 300}}
+      - name: total_cholesterol_mg_dl
+        data_tests:
+          - within_range: {arguments: {min_value: 40, max_value: 700}}
+
+  - name: silver_health_history
+    columns:
+      - name: seqn
+        data_tests: [unique, not_null]
+      - name: current_smoker
+        data_tests:
+          - accepted_values: {arguments: {values: [0, 1]}}
+      - name: diabetes
+        data_tests:
+          - accepted_values: {arguments: {values: [0, 1]}}
+
+unit_tests:
+  - name: latest_load_wins_when_a_file_is_redelivered
+    description: >
+      Participant 1 was loaded twice and corrected in the second batch; the
+      newer row must win. Participant 2 appears once and must survive.
+    model: silver_participants
+    given:
+      - input: source('bronze', 'demo_i')
+        rows:
+          - {seqn: 1, ridageyr: 40, riagendr: 1, _batch_id: "a", _loaded_at: "2026-12-01 00:00:00"}
+          - {seqn: 1, ridageyr: 41, riagendr: 1, _batch_id: "b", _loaded_at: "2026-12-02 00:00:00"}
+          - {seqn: 2, ridageyr: 19, riagendr: 2, _batch_id: "a", _loaded_at: "2026-12-01 00:00:00"}
+    expect:
+      rows:
+        - {seqn: 1, age_years: 41, sex: male, is_adult: true, source_batch_id: "b"}
+        - {seqn: 2, age_years: 19, sex: female, is_adult: false, source_batch_id: "a"}
+
+  - name: zero_and_sas_underflow_readings_become_null
+    description: >
+      NHANES records a failed diastolic reading as 0, and the XPORT format
+      reads it back as 5.4e-79. Both must become NULL; real readings stay.
+    model: silver_bp_readings
+    given:
+      - input: source('bronze', 'bpx_i')
+        rows:
+          - {seqn: 7, bpxsy1: 120, bpxdi1: 0, bpxsy2: 118, bpxdi2: 5.397605346934028e-79, bpxsy3: 116, bpxdi3: 70, bpxsy4: null, bpxdi4: null, _batch_id: "a", _loaded_at: "2026-12-01 00:00:00"}
+    expect:
+      rows:
+        - {seqn: 7, reading_no: 1, systolic_mm_hg: 120, diastolic_mm_hg: null, diastolic_was_zero: true}
+        - {seqn: 7, reading_no: 2, systolic_mm_hg: 118, diastolic_mm_hg: null, diastolic_was_zero: true}
+        - {seqn: 7, reading_no: 3, systolic_mm_hg: 116, diastolic_mm_hg: 70, diastolic_was_zero: false}
+
+  - name: smoking_now_overrides_the_lifetime_question
+    model: silver_health_history
+    given:
+      - input: ref('silver_participants')
+        rows: [{seqn: 1}, {seqn: 2}, {seqn: 3}, {seqn: 4}]
+      - input: source('bronze', 'smq_i')
+        rows:
+          - {seqn: 1, smq020: 2, smq040: null, _batch_id: "a", _loaded_at: "2026-12-01 00:00:00"}
+          - {seqn: 2, smq020: 1, smq040: 1, _batch_id: "a", _loaded_at: "2026-12-01 00:00:00"}
+          - {seqn: 3, smq020: 1, smq040: 3, _batch_id: "a", _loaded_at: "2026-12-01 00:00:00"}
+          - {seqn: 4, smq020: 7, smq040: null, _batch_id: "a", _loaded_at: "2026-12-01 00:00:00"}
+      - input: source('bronze', 'diq_i')
+        rows:
+          - {seqn: 1, diq010: 3, _batch_id: "a", _loaded_at: "2026-12-01 00:00:00"}
+      - input: source('bronze', 'mcq_i')
+        rows:
+          - {seqn: 1, mcq160c: 2, mcq160d: 9, mcq160e: 1, _batch_id: "a", _loaded_at: "2026-12-01 00:00:00"}
+    expect:
+      rows:
+        - {seqn: 1, current_smoker: 0, diabetes: 0, told_coronary_heart_disease: 0, told_angina: null, told_heart_attack: 1}
+        - {seqn: 2, current_smoker: 1, diabetes: null, told_coronary_heart_disease: null, told_angina: null, told_heart_attack: null}
+        - {seqn: 3, current_smoker: 0, diabetes: null, told_coronary_heart_disease: null, told_angina: null, told_heart_attack: null}
+        - {seqn: 4, current_smoker: null, diabetes: null, told_coronary_heart_disease: null, told_angina: null, told_heart_attack: null}

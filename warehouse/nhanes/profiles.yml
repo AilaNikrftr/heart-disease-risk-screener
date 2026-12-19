@@ -1,0 +1,8 @@
+nhanes:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Relative to warehouse/nhanes, where dbt runs. Override with NHANES_DUCKDB.
+      path: "{{ env_var('NHANES_DUCKDB', '../nhanes.duckdb') }}"
+      threads: 4

@@ -1,0 +1,26 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: >
+      Raw NHANES 2015-2016 tables exactly as the CDC ships them, appended by
+      load_bronze.py. Each load adds a batch (_batch_id, _loaded_at,
+      _source_file), so a participant can appear once per load.
+    schema: bronze
+    tables:
+      - name: demo_i
+        description: Demographics (age, sex).
+      - name: bmx_i
+        description: Body measures (BMI).
+      - name: bpx_i
+        description: Up to four blood pressure readings per participant.
+      - name: tchol_i
+        description: Total cholesterol lab result.
+      - name: hdl_i
+        description: HDL cholesterol lab result.
+      - name: smq_i
+        description: Smoking questionnaire.
+      - name: diq_i
+        description: Diabetes questionnaire.
+      - name: mcq_i
+        description: Medical conditions questionnaire (heart disease history).
