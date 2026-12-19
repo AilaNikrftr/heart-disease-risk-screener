@@ -1,0 +1,86 @@
+version: 2
+
+models:
+  - name: gold_adult_features
+    description: >
+      The model's training table: one row per labelled adult with the same
+      columns as backend/ml/features.py (plus seqn).
+    columns:
+      - name: seqn
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('silver_participants')
+                field: seqn
+      - name: age
+        data_tests:
+          - not_null
+          - within_range: {arguments: {min_value: 20, max_value: 80}}
+      - name: chd
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [0, 1]}}
+      - name: sex_male
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [0, 1]}}
+
+  - name: gold_bp_reading_changes
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ["seqn", "reading_no"]
+
+  - name: gold_adult_bp_percentiles
+    columns:
+      - name: seqn
+        data_tests: [unique, not_null]
+      - name: systolic_percent_rank
+        data_tests:
+          - within_range: {arguments: {min_value: 0, max_value: 1}}
+      - name: systolic_quartile
+        data_tests:
+          - accepted_values: {arguments: {values: [1, 2, 3, 4]}}
+
+  - name: gold_cohort_summary
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ["age_band", "sex"]
+
+unit_tests:
+  - name: reading_changes_skip_a_missing_first_reading
+    description: >
+      LAG gives the previous reading even when it is NULL, so change_from_previous
+      is NULL after a gap, while change_from_first uses the first valid reading.
+    model: gold_bp_reading_changes
+    given:
+      - input: ref('silver_bp_readings')
+        rows:
+          - {seqn: 1, reading_no: 1, systolic_mm_hg: null}
+          - {seqn: 1, reading_no: 2, systolic_mm_hg: 130}
+          - {seqn: 1, reading_no: 3, systolic_mm_hg: 124}
+          - {seqn: 2, reading_no: 1, systolic_mm_hg: 110}
+    expect:
+      rows:
+        - {seqn: 1, reading_no: 1, previous_systolic_mm_hg: null, change_from_previous: null, change_from_first: null, valid_systolic_readings: 2}
+        - {seqn: 1, reading_no: 2, previous_systolic_mm_hg: null, change_from_previous: null, change_from_first: 0, valid_systolic_readings: 2}
+        - {seqn: 1, reading_no: 3, previous_systolic_mm_hg: 130, change_from_previous: -6, change_from_first: -6, valid_systolic_readings: 2}
+        - {seqn: 2, reading_no: 1, previous_systolic_mm_hg: null, change_from_previous: null, change_from_first: 0, valid_systolic_readings: 1}
+
+  - name: cohort_running_totals_and_ranks
+    model: gold_cohort_summary
+    given:
+      - input: ref('gold_adult_features')
+        rows:
+          - {age: 25, sex_male: 1, chd: 0, systolic_bp: 120}
+          - {age: 30, sex_male: 1, chd: 0, systolic_bp: 124}
+          - {age: 65, sex_male: 1, chd: 1, systolic_bp: 140}
+          - {age: 45, sex_male: 0, chd: 0, systolic_bp: 118}
+    expect:
+      rows:
+        - {age_band: "20-39", sex: male, adults: 2, chd_cases: 0, share_of_cohort: 0.5, running_adults_by_sex: 2, prevalence_rank_within_sex: 2, prevalence_change_from_younger_band: null}
+        - {age_band: "60-79", sex: male, adults: 1, chd_cases: 1, share_of_cohort: 0.25, running_adults_by_sex: 3, prevalence_rank_within_sex: 1, prevalence_change_from_younger_band: 1.0}
+        - {age_band: "40-59", sex: female, adults: 1, chd_cases: 0, share_of_cohort: 0.25, running_adults_by_sex: 1, prevalence_rank_within_sex: 1, prevalence_change_from_younger_band: null}
