@@ -1,0 +1,17 @@
+name: nhanes
+version: "1.0.0"
+config-version: 2
+profile: nhanes
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+
+models:
+  nhanes:
+    silver:
+      +schema: silver
+      +materialized: table
+    gold:
+      +schema: gold
+      +materialized: table
