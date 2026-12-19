@@ -139,6 +139,15 @@ sam build
 sam deploy --guided      # prints ApiUrl when done
 ```
 
+## Data warehouse (dbt)
+
+[`warehouse/`](warehouse/README.md) rebuilds the training table from the raw
+NHANES files as a bronze/silver/gold (medallion) warehouse in dbt on DuckDB:
+append-only raw loads, window-function deduplication, gold analytics tables,
+39 data tests, 5 dbt unit tests, and a pytest check that the gold table matches
+`ml/features.py` row for row. The reconciliation also found that SAS-encoded
+zero readings slip past the Python cleaning step (51 of 5,674 adults affected).
+
 ## Limitations and next steps
 
 - Heart disease is **self-reported** in NHANES, and the data is cross-sectional: people already diagnosed may have changed their habits or started medication, which weakens some associations.
