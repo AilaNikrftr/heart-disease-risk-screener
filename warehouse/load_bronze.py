@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
@@ -33,7 +33,7 @@ def read_xpt(path: Path) -> pd.DataFrame:
 
 def load(data_dir: Path, db_path: Path, batch_id: str | None = None) -> dict[str, int]:
     batch_id = batch_id or uuid.uuid4().hex[:12]
-    loaded_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    loaded_at = datetime.now(UTC).replace(tzinfo=None)
     counts: dict[str, int] = {}
     con = duckdb.connect(str(db_path))
     try:
@@ -42,7 +42,9 @@ def load(data_dir: Path, db_path: Path, batch_id: str | None = None) -> dict[str
         for name in TABLES:
             path = data_dir / f"{name}.xpt"
             if not path.exists():
-                raise FileNotFoundError(f"{path} is missing; run python -m ml.fetch_data in backend/")
+                raise FileNotFoundError(
+                    f"{path} is missing; run python -m ml.fetch_data in backend/"
+                )
             df = read_xpt(path)
             df["_batch_id"] = batch_id
             df["_loaded_at"] = loaded_at

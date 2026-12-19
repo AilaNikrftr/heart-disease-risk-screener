@@ -3,3 +3,4 @@ nhanes.duckdb.wal
 nhanes/target/
 nhanes/logs/
 nhanes/dbt_packages/
+nhanes/.user.yml
