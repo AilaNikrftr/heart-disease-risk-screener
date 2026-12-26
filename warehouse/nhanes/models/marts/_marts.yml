@@ -1,0 +1,107 @@
+version: 2
+
+models:
+  - name: dim_measure
+    description: What was measured, with unit and NHANES source column.
+    columns:
+      - name: measure_key
+        data_tests: [unique, not_null]
+      - name: measure_code
+        data_tests: [unique, not_null]
+
+  - name: dim_participant
+    description: One row per NHANES participant (type 1 attributes).
+    columns:
+      - name: participant_key
+        data_tests: [unique, not_null]
+      - name: seqn
+        data_tests: [unique, not_null]
+      - name: age_band
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["under 20", "20-39", "40-59", "60-79", "80+"]
+      - name: heart_disease
+        data_tests:
+          - accepted_values: {arguments: {values: ["yes", "no", "unknown"]}}
+
+  - name: fact_measurement
+    description: One row per participant, per measure, per reading.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ["participant_key", "measure_key", "reading_no"]
+    columns:
+      - name: participant_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_participant'), field: participant_key}
+      - name: measure_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_measure'), field: measure_key}
+      - name: value
+        data_tests: [not_null]
+
+  - name: rpt_measures_by_age_band
+    description: Mean and median of each measure by age band, sex and heart disease answer (adults).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ["measure_name", "age_band", "sex", "heart_disease"]
+
+unit_tests:
+  - name: fact_unpivots_measures_and_skips_missing_values
+    description: >
+      Two blood pressure readings, a BMI and one of two lab values become one
+      fact row each. A NULL diastolic and a NULL HDL are not stored.
+    model: fact_measurement
+    given:
+      - input: ref('silver_bp_readings')
+        rows:
+          - {seqn: 1, reading_no: 1, systolic_mm_hg: 130, diastolic_mm_hg: 80}
+          - {seqn: 1, reading_no: 2, systolic_mm_hg: 126, diastolic_mm_hg: null}
+      - input: ref('silver_body_measures')
+        rows:
+          - {seqn: 1, bmi: 27.5}
+      - input: ref('silver_lab_results')
+        rows:
+          - {seqn: 1, total_cholesterol_mg_dl: 210, hdl_cholesterol_mg_dl: null}
+      - input: ref('dim_participant')
+        rows:
+          - {participant_key: "p1", seqn: 1}
+      - input: ref('dim_measure')
+        rows:
+          - {measure_key: "sys", measure_code: systolic_bp}
+          - {measure_key: "dia", measure_code: diastolic_bp}
+          - {measure_key: "bmi", measure_code: bmi}
+          - {measure_key: "tc", measure_code: total_cholesterol}
+          - {measure_key: "hdl", measure_code: hdl_cholesterol}
+    expect:
+      rows:
+        - {participant_key: "p1", measure_key: "sys", reading_no: 1, value: 130}
+        - {participant_key: "p1", measure_key: "sys", reading_no: 2, value: 126}
+        - {participant_key: "p1", measure_key: "dia", reading_no: 1, value: 80}
+        - {participant_key: "p1", measure_key: "bmi", reading_no: 1, value: 27.5}
+        - {participant_key: "p1", measure_key: "tc", reading_no: 1, value: 210}
+
+  - name: heart_disease_is_unknown_unless_all_three_questions_were_answered
+    model: dim_participant
+    given:
+      - input: ref('silver_participants')
+        rows:
+          - {seqn: 1, age_years: 45, sex: male, is_adult: true}
+          - {seqn: 2, age_years: 80, sex: female, is_adult: true}
+          - {seqn: 3, age_years: 12, sex: female, is_adult: false}
+      - input: ref('silver_health_history')
+        rows:
+          - {seqn: 1, current_smoker: 1, diabetes: 0, told_coronary_heart_disease: 0, told_angina: 1, told_heart_attack: 0}
+          - {seqn: 2, current_smoker: null, diabetes: 1, told_coronary_heart_disease: 0, told_angina: null, told_heart_attack: 0}
+          - {seqn: 3, current_smoker: null, diabetes: null, told_coronary_heart_disease: null, told_angina: null, told_heart_attack: null}
+    expect:
+      rows:
+        - {seqn: 1, age_band: "40-59", smoking_status: current smoker, diabetes_status: no diabetes, heart_disease: "yes"}
+        - {seqn: 2, age_band: "80+", smoking_status: unknown, diabetes_status: diabetes, heart_disease: unknown}
+        - {seqn: 3, age_band: under 20, smoking_status: unknown, diabetes_status: unknown, heart_disease: unknown}
