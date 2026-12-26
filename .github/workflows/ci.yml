@@ -76,3 +76,70 @@ jobs:
       - run: docker compose build
       - name: Build the Lambda container image
         run: docker build -f backend/serverless/Dockerfile -t screener-lambda backend
+
+  # Functional API tests (Postman collections run with Newman) and Locust load
+  # and stress tests against the API serving the model trained in `train`.
+  api-tests:
+    runs-on: ubuntu-latest
+    needs: train
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements*.txt
+            loadtest/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pip install -r backend/requirements.txt -r loadtest/requirements.txt pytest
+      - uses: actions/download-artifact@v4
+        with:
+          name: model
+          path: backend/ml/artifacts/
+      - name: Unit tests for the load-test helpers
+        working-directory: loadtest
+        run: python -m pytest
+      - name: Start the API
+        working-directory: backend
+        run: |
+          DATABASE_URL=sqlite:///./ci.db nohup uvicorn app.main:create_app --factory --port 8000 > ../uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/api/health && exit 0; sleep 1; done
+          cat ../uvicorn.log; exit 1
+      - name: Postman collections (Newman)
+        working-directory: loadtest/postman
+        run: |
+          mkdir -p ../results
+          npx --yes newman@6 run screener.postman_collection.json -e local.postman_environment.json \
+            --reporters cli,junit --reporter-junit-export ../results/newman-api.xml
+          npx --yes newman@6 run validation.postman_collection.json -e local.postman_environment.json \
+            -d validation_cases.json --reporters cli,junit --reporter-junit-export ../results/newman-validation.xml
+      - name: Load test (SLO gate)
+        working-directory: loadtest
+        env:
+          SLO_P95_MS: "500"
+          SLO_MAX_FAIL_RATIO: "0.01"
+          SLO_MIN_REQUESTS: "500"
+        run: >
+          locust -f locustfile.py --headless -H http://localhost:8000
+          -u 20 -r 10 -t 45s --csv results/load --html results/load.html --only-summary
+      - name: Stress test (step load, report only)
+        working-directory: loadtest
+        env:
+          LOAD_PROFILE: stress
+          STEP_USERS: "20"
+          STEP_SECONDS: "20"
+          MAX_USERS: "120"
+        run: |
+          locust -f locustfile.py --headless -H http://localhost:8000 \
+            --csv results/stress --html results/stress.html --only-summary
+          python report.py results/stress_stats_history.csv --p95-ms 500 | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-test-results
+          path: |
+            loadtest/results/
+            uvicorn.log
