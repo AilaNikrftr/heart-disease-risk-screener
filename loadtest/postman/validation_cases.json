@@ -1,0 +1,210 @@
+[
+  {
+    "case": "lowest valid age (20)",
+    "expected_status": 201,
+    "field": "",
+    "body": {
+      "age": 20,
+      "sex": "female",
+      "bmi": 26.0,
+      "systolic_bp": 125,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": false,
+      "diabetes": false
+    }
+  },
+  {
+    "case": "highest valid age (100)",
+    "expected_status": 201,
+    "field": "",
+    "body": {
+      "age": 100,
+      "sex": "female",
+      "bmi": 26.0,
+      "systolic_bp": 125,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": false,
+      "diabetes": false
+    }
+  },
+  {
+    "case": "age 19 is below the training range",
+    "expected_status": 422,
+    "field": "age",
+    "body": {
+      "age": 19,
+      "sex": "female",
+      "bmi": 26.0,
+      "systolic_bp": 125,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": false,
+      "diabetes": false
+    }
+  },
+  {
+    "case": "age 101",
+    "expected_status": 422,
+    "field": "age",
+    "body": {
+      "age": 101,
+      "sex": "female",
+      "bmi": 26.0,
+      "systolic_bp": 125,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": false,
+      "diabetes": false
+    }
+  },
+  {
+    "case": "lowest valid BMI (12)",
+    "expected_status": 201,
+    "field": "",
+    "body": {
+      "age": 45,
+      "sex": "female",
+      "bmi": 12,
+      "systolic_bp": 125,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": false,
+      "diabetes": false
+    }
+  },
+  {
+    "case": "BMI typo (250)",
+    "expected_status": 422,
+    "field": "bmi",
+    "body": {
+      "age": 45,
+      "sex": "female",
+      "bmi": 250,
+      "systolic_bp": 125,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": false,
+      "diabetes": false
+    }
+  },
+  {
+    "case": "systolic 69",
+    "expected_status": 422,
+    "field": "systolic_bp",
+    "body": {
+      "age": 45,
+      "sex": "female",
+      "bmi": 26.0,
+      "systolic_bp": 69,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": false,
+      "diabetes": false
+    }
+  },
+  {
+    "case": "diastolic equal to systolic",
+    "expected_status": 422,
+    "field": "",
+    "body": {
+      "age": 45,
+      "sex": "female",
+      "bmi": 26.0,
+      "systolic_bp": 125,
+      "diastolic_bp": 125,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": false,
+      "diabetes": false
+    }
+  },
+  {
+    "case": "HDL above total cholesterol",
+    "expected_status": 422,
+    "field": "",
+    "body": {
+      "age": 45,
+      "sex": "female",
+      "bmi": 26.0,
+      "systolic_bp": 125,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 210,
+      "current_smoker": false,
+      "diabetes": false
+    }
+  },
+  {
+    "case": "sex outside the enum",
+    "expected_status": 422,
+    "field": "sex",
+    "body": {
+      "age": 45,
+      "sex": "unknown",
+      "bmi": 26.0,
+      "systolic_bp": 125,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": false,
+      "diabetes": false
+    }
+  },
+  {
+    "case": "smoker as a string",
+    "expected_status": 422,
+    "field": "current_smoker",
+    "body": {
+      "age": 45,
+      "sex": "female",
+      "bmi": 26.0,
+      "systolic_bp": 125,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": "sometimes",
+      "diabetes": false
+    }
+  },
+  {
+    "case": "missing diabetes",
+    "expected_status": 422,
+    "field": "diabetes",
+    "body": {
+      "age": 45,
+      "sex": "female",
+      "bmi": 26.0,
+      "systolic_bp": 125,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": false
+    }
+  },
+  {
+    "case": "unknown field",
+    "expected_status": 422,
+    "field": "notes",
+    "body": {
+      "age": 45,
+      "sex": "female",
+      "bmi": 26.0,
+      "systolic_bp": 125,
+      "diastolic_bp": 80,
+      "total_cholesterol": 200,
+      "hdl_cholesterol": 50,
+      "current_smoker": false,
+      "diabetes": false,
+      "notes": "extra"
+    }
+  }
+]

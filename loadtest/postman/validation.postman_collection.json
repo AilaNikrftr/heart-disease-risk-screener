@@ -1,0 +1,69 @@
+{
+  "info": {
+    "_postman_id": "55bd47f5-d602-5b64-aa31-9d00cf385c68",
+    "name": "Heart Disease Risk Screener API - input validation",
+    "description": "Data-driven: one iteration per row of validation_cases.json.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "POST {{case}}",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set(\"payload\", JSON.stringify(pm.iterationData.get(\"body\")));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const expected = pm.iterationData.get(\"expected_status\");",
+              "const field = pm.iterationData.get(\"field\");",
+              "pm.test(`${pm.iterationData.get(\"case\")}: status ${expected}`, () => pm.response.to.have.status(expected));",
+              "if (expected === 422) {",
+              "  pm.test(`error points at ${field}`, () => {",
+              "    const locs = pm.response.json().detail.map(d => d.loc.join(\".\"));",
+              "    pm.expect(locs.some(l => l.startsWith(`body${field ? \".\" + field : \"\"}`))).to.eql(true);",
+              "  });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/screenings",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "screenings"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{{payload}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

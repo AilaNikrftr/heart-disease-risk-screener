@@ -139,6 +139,36 @@ sam build
 sam deploy --guided      # prints ApiUrl when done
 ```
 
+## API testing and load testing
+
+`loadtest/` holds two kinds of tests that run against a live API (CI job `api-tests`, using the model trained in the `train` job).
+
+**Postman collections, run with Newman** (`loadtest/postman/`):
+- `screener.postman_collection.json` walks a screening through its lifecycle: health check, create (checked against a JSON Schema, and `flagged` must agree with the score), a lower-risk screening must score lower, list (newest first, `limit` enforced), FHIR export (Bundle with one RiskAssessment, one Patient and 8 Observations), delete, then 404s once it is gone.
+- `validation.postman_collection.json` is data-driven: one iteration per row of `validation_cases.json` (boundary values such as age 20/100, a BMI typo of 250, diastolic equal to systolic, wrong types, a missing field, an unknown field). Each row says the expected status and which field the 422 must point at.
+
+```bash
+cd loadtest/postman
+npx newman@6 run screener.postman_collection.json -e local.postman_environment.json
+npx newman@6 run validation.postman_collection.json -e local.postman_environment.json -d validation_cases.json
+```
+
+**Locust load and stress tests** (`loadtest/locustfile.py`): simulated users submit screenings (weight 6), list them, export FHIR, send invalid bodies (which must get 422), delete, and check health. Every response is checked, not just the status code.
+- *Load test:* a steady user count. When the run ends, `slo.py` fails it (exit code 1) if p95 latency is above `SLO_P95_MS` (500 ms), the failure ratio is above `SLO_MAX_FAIL_RATIO` (1%), or too few requests were made.
+- *Stress test* (`LOAD_PROFILE=stress`): a step shape adds `STEP_USERS` users every `STEP_SECONDS` up to `MAX_USERS`. `report.py` turns Locust's CSV history into a table of requests/s, p95 and worst p99 per step, and names the highest step that still met the latency target with no failures. CI writes that table to the job summary; the stress run reports and never fails the build.
+
+```bash
+pip install -r loadtest/requirements.txt
+cd loadtest
+locust -f locustfile.py --headless -H http://localhost:8000 -u 20 -r 10 -t 45s
+LOAD_PROFILE=stress STEP_USERS=25 STEP_SECONDS=15 MAX_USERS=100 \
+  locust -f locustfile.py --headless -H http://localhost:8000 --csv results/stress
+python report.py results/stress_stats_history.csv
+python -m pytest   # unit tests for the payload generator, SLO check and report
+```
+
+On a laptop (one uvicorn worker, SQLite), 20 users gave about 30 requests/s with p95 under 60 ms. In the stress run, p95 stayed under 200 ms up to 100 users (about 110 requests/s), but the worst p99 window reached several seconds at 100 users. Each POST and DELETE writes to SQLite, which allows one writer at a time, so requests queue for the write lock. Postgres or MySQL (see the MySQL branch) and more workers would be the next step.
+
 ## Limitations and next steps
 
 - Heart disease is **self-reported** in NHANES, and the data is cross-sectional: people already diagnosed may have changed their habits or started medication, which weakens some associations.
