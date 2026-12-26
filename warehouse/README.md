@@ -12,6 +12,9 @@ backend/ml/data/*.xpt ──load_bronze.py──▶ bronze.*  (raw, append-only,
                                              │
                                              ▼
                                           gold.*    (model features + analytics tables)
+                                             │
+                                             ▼
+                                          marts.*   (star schema: dimensions + fact, for BI tools)
 ```
 
 | Layer | Tables | What happens there |
@@ -22,6 +25,42 @@ backend/ml/data/*.xpt ──load_bronze.py──▶ bronze.*  (raw, append-only,
 | Gold | `gold_bp_reading_changes` | `LAG` / `FIRST_VALUE ... IGNORE NULLS` per participant: how each reading differs from the previous and the first one. |
 | Gold | `gold_adult_bp_percentiles` | `PERCENT_RANK`, `NTILE(4)` and the band median of systolic pressure within age band and sex. |
 | Gold | `gold_cohort_summary` | Prevalence by age band and sex, with each group's share of the cohort, running totals and ranks. |
+| Marts | `dim_participant`, `dim_measure`, `fact_measurement`, `rpt_measures_by_age_band` | A star schema (see below). |
+
+## Star schema (dimensional model)
+
+The `marts` layer models the same data the way a BI tool (Power BI, Tableau,
+Looker) expects it: one fact table surrounded by dimensions.
+
+```
+dim_participant ──< fact_measurement >── dim_measure
+ (9,971 rows)       (67,175 rows)         (5 rows, from seeds/measures.csv)
+```
+
+- **Grain of `fact_measurement`:** one row per participant, per measure, per
+  reading. Blood pressure has up to four readings, BMI and the two lab values
+  have one. `reading_no` is a degenerate dimension. Missing values are not
+  stored, so `count(*)` is the number of real measurements.
+- **Surrogate keys** are `md5` hashes of the natural keys (SEQN, measure code),
+  so they are stable across full rebuilds and the fact can be built in one
+  pass, without a key-lookup sequence.
+- **`dim_participant`** is type 1 (overwritten on rebuild): NHANES 2015-2016 is a
+  single survey cycle, so there is no attribute history to keep. It holds the
+  conformed attributes the reports slice by: age band, sex, smoking status,
+  diabetes status and the heart disease answer (`yes`/`no`/`unknown`, with the
+  same rule as the model label).
+- **`dim_measure`** comes from a dbt seed, so adding a measure is a CSV line plus
+  one `union all` branch in the fact.
+- **`rpt_measures_by_age_band`** is an example star-join query: the mean and
+  median of each measure by age band, sex and heart disease answer, averaging
+  each participant's readings first so people with four readings don't count
+  four times.
+
+Tests for the star: key uniqueness and `relationships` from the fact to both
+dimensions, the fact grain (`unique_combination`), a check that the surrogate
+key lookups drop no measurement, and a reconciliation that rebuilds the
+model's features from the star and compares them with `gold_adult_features`
+participant by participant (and the heart disease answer with the model label).
 
 ## Run it
 
@@ -39,15 +78,17 @@ Open it with `duckdb nhanes.duckdb` or from Python.
 
 ## Tests
 
-- **dbt data tests (39):** keys are unique and not null, foreign keys resolve
+- **dbt data tests (59):** keys are unique and not null, foreign keys resolve
   (`relationships`), codes are in their allowed sets, and readings sit in
   physiological ranges (a custom `within_range` generic test). Singular tests
-  check that dedup never loses a participant and that the cohort summary
-  accounts for every adult.
-- **dbt unit tests (5):** fixed input rows for the logic that is easy to get
+  check that dedup never loses a participant, that the cohort summary
+  accounts for every adult, and that the star schema agrees with the gold
+  features table.
+- **dbt unit tests (7):** fixed input rows for the logic that is easy to get
   wrong: the newest load wins on a re-delivered file, zero and underflowed
   readings become NULL, the smoking answers combine in the right order, `LAG`
-  across a missing reading, and the cohort window functions.
+  across a missing reading, the cohort window functions, the fact table's
+  unpivot (NULLs skipped), and the dimension's heart disease rule.
 - **pytest (9):** loads the real files twice, runs `dbt build`, and compares
   `gold_adult_features` with `ml.features.build_dataset` value by value. Loader
   tests cover append-only batches, rollback on a missing file, and columns

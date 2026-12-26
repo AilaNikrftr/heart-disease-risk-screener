@@ -1,0 +1,6 @@
+measure_code,measure_name,unit,category,nhanes_source
+systolic_bp,Systolic blood pressure,mmHg,blood pressure,BPX_I.BPXSY1-4
+diastolic_bp,Diastolic blood pressure,mmHg,blood pressure,BPX_I.BPXDI1-4
+bmi,Body mass index,kg/m2,body measures,BMX_I.BMXBMI
+total_cholesterol,Total cholesterol,mg/dL,lab,TCHOL_I.LBXTC
+hdl_cholesterol,HDL cholesterol,mg/dL,lab,HDL_I.LBDHDD
