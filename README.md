@@ -139,6 +139,39 @@ sam build
 sam deploy --guided      # prints ApiUrl when done
 ```
 
+## Batch scoring on Google Cloud
+
+For scoring a whole cohort at once (for example, a clinic's export), there's a batch path on GCP in [`backend/gcp/`](backend/gcp) with its infrastructure in [`infra/gcp/`](infra/gcp):
+
+```
+CSV uploaded to gs://<incoming>/incoming/      (one row per person, same fields as the API)
+  -> Cloud Storage notification (OBJECT_FINALIZE) -> Pub/Sub topic
+  -> push subscription with an OIDC token        -> Cloud Run worker (backend/gcp/Dockerfile)
+  -> gs://<results>/results/<name>.<generation>.csv  +  a "done" event on a second topic
+  -> after 5 failed deliveries: dead-letter topic
+```
+
+Each output row keeps the input, plus `status` (`scored` or `rejected`), `score`, `band`, `flagged`, the top factor, and for rejected rows the validation errors (the same Pydantic rules as the API). A bad row doesn't fail the file. A file that can't be used at all (missing columns, not UTF-8, over 20 MB, over 50,000 rows) is acknowledged with a `failed` done event, because retrying it would never help.
+
+**At-least-once delivery.** Pub/Sub may deliver the same notification twice, so the worker is idempotent:
+
+- The output name includes the input object's **generation**, so a redelivery of one upload maps to the same result, while uploading a new version of the same file name gets a new result.
+- The result is written with `if_generation_match=0` (create only). A duplicate delivery gets `412 Precondition Failed` and is treated as already done. Together with the `roles/storage.objectCreator` grant, the worker can never overwrite a result.
+- The done event is published after the write, and again on a duplicate, so a crash between the two can't lose it. Consumers de-duplicate on `output_uri`.
+- If the file was overwritten before the worker reached it, the pinned generation is gone and the worker reports `failed` instead of scoring the wrong version.
+
+**Retries.** The push endpoint returns `204` (ack) when an event is handled or can never succeed, and `503` for transient errors (`ServiceUnavailable`, `TooManyRequests`, timeouts). Pub/Sub then retries with 10 s to 10 min backoff and dead-letters after 5 attempts. The Terraform grants the Pub/Sub service agent the two roles that dead-lettering needs, which are easy to miss.
+
+**Testing.** `backend/tests/test_gcp.py` runs the worker against the real **Cloud Storage emulator** (fake-gcs-server) and **Pub/Sub emulator** (from the gcloud SDK): upload, scoring, duplicate delivery, re-upload, stale generation, bad files, an Excel UTF-8 BOM, ignored events, and the push endpoint's status codes. CI starts both emulators and sets `GCP_EMULATORS_REQUIRED=1`, so those tests fail rather than skip if the emulators aren't there.
+
+```bash
+docker compose -f backend/gcp/emulators.compose.yml up -d
+cd backend
+STORAGE_EMULATOR_HOST=http://localhost:4443 PUBSUB_EMULATOR_HOST=localhost:8085 pytest tests/test_gcp.py
+```
+
+The Terraform (buckets with public access prevention and uniform IAM, the notification, topics, the push subscription with OIDC and a dead-letter policy, Cloud Run v2, least-privilege service accounts) is checked in CI with `terraform validate` and `terraform test` against a **mocked** google provider. It hasn't been applied to a real GCP project: there's no billing account behind this repo, so treat the IaC as reviewed and tested, not run in production.
+
 ## Limitations and next steps
 
 - Heart disease is **self-reported** in NHANES, and the data is cross-sectional: people already diagnosed may have changed their habits or started medication, which weakens some associations.
