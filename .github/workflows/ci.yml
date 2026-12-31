@@ -36,6 +36,22 @@ jobs:
       - name: Lint the SAM template
         run: cfn-lint serverless/template.yaml
 
+  # `terraform test` for the GCP stack against a mocked google provider (no credentials needed).
+  terraform-gcp:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/gcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+      - run: terraform test
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
