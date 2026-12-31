@@ -1,0 +1,3 @@
+# Only needed for the Cloud Run batch worker in gcp/.
+google-cloud-storage>=2.18,<4
+google-cloud-pubsub>=2.23,<3
