@@ -46,7 +46,7 @@ run "buckets_are_private" {
     error_message = "Buckets must use uniform bucket-level access (IAM only, no ACLs)."
   }
   assert {
-    condition     = one(google_storage_bucket.incoming.lifecycle_rule).condition[0].age == 30
+    condition     = one(one(google_storage_bucket.incoming.lifecycle_rule).condition).age == 30
     error_message = "Uploaded CSVs should be deleted after 30 days."
   }
 }
